@@ -5,7 +5,7 @@ Tags: login form, user profile, User Registration, registration form, membership
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 4.0.0.0
+Stable tag: 4.0.0.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -260,6 +260,13 @@ To make your forms more interactive, you can simply add custom CSS in the styles
 Remove the password field from your forms and send an automated email on registrations by adding the auto-generated password in the email body using the replacement key.
 
 == CHANGELOG ==
+
+### 4.0.0.1
+
+*Released Date 23rd November 2026*
+
+* Fix: The registration button no longer stays on "Processing..." and stops responding when the password is rejected by the form's minimum password strength. After choosing a stronger password, the form can be submitted again.
+* Fix: On multi-step forms, the Next button now checks the minimum password strength on the step that holds the password, so the strength message is shown there instead of on a hidden step.
 
 ### 4.0.0.0
 

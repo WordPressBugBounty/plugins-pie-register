@@ -28,6 +28,42 @@ function pieregSetProcessing( $btn ) {
 	});
 }
 
+/* Show "Processing..." only once the submit really goes ahead. Other submit checks on the same form (e.g. the
+	minimum password strength check, a captcha) may cancel it after this one; then the button must stay usable. */
+function pieregSetProcessingWhenSent( event, $btn ) {
+	window.setTimeout( function(){
+		if ( event.isDefaultPrevented() || ( event.originalEvent && event.originalEvent.defaultPrevented ) ) {
+			return;
+		}
+		pieregSetProcessing( $btn );
+	}, 0 );
+}
+
+/* Next button on a multi-step form: the step that holds the password must also meet the form's "Minimum password strength".
+	Otherwise the error is only added when the form is submitted, on a step the visitor no longer sees. */
+function pieregStepPasswordOk( elem ) {
+	var $form = piereg( elem ).closest( 'form' );
+	var $pass = $form.find( '.prPass1' ).filter( ':visible' );
+	if ( ! $pass.length || typeof passwordStrength !== 'function' ) {
+		return true;
+	}
+	var formId = $form.attr( 'data-form' );
+	var min    = parseInt( $form.find( '#password_strength_meter_' + formId ).val(), 10 ) || 0;
+	if ( min <= 1 ) {
+		return true;
+	}
+	var $pass2   = $form.find( '.prPass2' );
+	var $user    = $form.find( 'input[name="username"]' );
+	var username = ( $user.length && piereg.trim( $user.val() ) !== '' ) ? $user.val() : ( $form.find( 'input[name="e_mail"]' ).val() || '' );
+	if ( passwordStrength( $pass.val(), username, $pass2.length ? $pass2.val() : $pass.val() ) >= min ) {
+		return true;
+	}
+	var $box = ( $pass2.length ? $pass2 : $pass ).closest( '.fieldset' );
+	$box.find( '.legend_txt' ).remove();
+	$box.addClass( 'error' ).append( '<div class="legend_txt"><span class="legend error">' + $form.find( '#password_strength_message_' + formId ).html() + '</span></div>' );
+	return false;
+}
+
 /* A page restored with the browser's Back button keeps its last state: make the submit button usable again */
 window.addEventListener( 'pageshow', function( event ) {
 	if ( ! event.persisted ) {
@@ -179,7 +215,7 @@ piereg(document).ready(function($){
 		});		
 		
 		/* Validate On Submit widget Field(s) */
-		piereg("form#pie_widget_regiser_form").on("submit",function(){
+		piereg("form#pie_widget_regiser_form").on("submit",function(e){
 			var piereg_validate = true;
 			piereg(this).find( "ul .input_fields" ).each(function(i,obj) {
 			 
@@ -200,7 +236,7 @@ piereg(document).ready(function($){
 			}
 			else{
 				btn = piereg('#pie_widget_regiser_form input[name="pie_submit"]');
-				pieregSetProcessing( btn );
+				pieregSetProcessingWhenSent( e, btn );
 			}
 		});
 		
@@ -224,7 +260,7 @@ piereg(document).ready(function($){
 		});
 		
 		/* Validate On Submit Field(s) */
-		piereg("form#pie_regiser_form").on("submit",function(){
+		piereg("form#pie_regiser_form").on("submit",function(e){
 
 			var piereg_validate = true;
 			piereg(this).find("ul .input_fields" ).each(function(i,obj) {
@@ -245,7 +281,7 @@ piereg(document).ready(function($){
 			}
 			else{
 				btn = piereg('#pie_regiser_form input[name="pie_submit"]');
-				pieregSetProcessing( btn );
+				pieregSetProcessingWhenSent( e, btn );
 			}
 		});
 		
@@ -270,7 +306,7 @@ piereg(document).ready(function($){
 						}
 					}
 				});
-				if(piereg_validate)
+				if(piereg_validate && pieregStepPasswordOk(this))
 				{
 					pieNextPage(this);	
 				}  else {
@@ -297,7 +333,7 @@ piereg(document).ready(function($){
 					}
 				}
 			});
-			if(piereg_validate)
+			if(piereg_validate && pieregStepPasswordOk(this))
 			{
 				pieNextPage(this);	
 			}
@@ -324,7 +360,7 @@ piereg(document).ready(function($){
 						}
 					}
 				});
-				if(piereg_validate)
+				if(piereg_validate && pieregStepPasswordOk(this))
 				{
 					pieNextPage(this);	
 				} else {
