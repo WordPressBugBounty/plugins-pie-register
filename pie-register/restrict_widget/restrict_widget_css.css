@@ -24,7 +24,7 @@
 .pieregister-admin .rbet_tip_img ,link{padding:16px 16px 5px 0px;outline:none;}
 .pieregister-admin .piereg_rw_wrapper{border:1px solid #DFDFDF;-moz-border-radius:3px;position:relative;padding:5px;}
 .pieregister-admin #rbet_extended{background:#FFF;padding:10px;margin-top:12px;border:1px solid #DFDFDF;-moz-border-radius:3px;}
-.pieregister-admin #rbet_extended h3{background:#DFDFDF url(images/gray-grad.png) repeat-x scroll left top;color:#333;border:1px solid #DFDFDF;padding:8px 13px;margin:0px;font-weight:bold;position:relative;-moz-border-radius:3px;}
+.pieregister-admin #rbet_extended h3{background:#DFDFDF;color:#333;border:1px solid #DFDFDF;padding:8px 13px;margin:0px;font-weight:bold;position:relative;-moz-border-radius:3px;}
 .pieregister-admin #rbet_extended h3 .rbet_tip{left:auto;margin-left:-60px;font-size:10px;}
 .pieregister-admin #rbet_extended h3 .rbet_tip_img{background-image:url(images/help.gif);}
 .pieregister-admin #rbet_extended h3 img{vertical-align:middle;}

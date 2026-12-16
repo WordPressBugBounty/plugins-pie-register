@@ -3006,6 +3006,71 @@ if( !class_exists('PieReg_Base') ){
 			$wp_filesystem = $this->pie_get_filesystem();
 			return $wp_filesystem->get_contents($file_dir);
 		}
+		/*
+			PayPal IPN helpers. The plugin only knows whether the site is in sandbox or live mode, so an IPN
+			must match that mode, must be a completed payment and must carry a transaction id no other
+			account has used. Sites can also name the PayPal account that must receive the money.
+		*/
+		function piereg_paypal_is_sandbox( $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			return ! ( isset( $option['paypal_sandbox'] ) && 'no' === $option['paypal_sandbox'] );
+		}
+		function piereg_paypal_host_ok( $hostname ){
+			return is_string( $hostname ) && (bool) preg_match( '/(^|\.)paypal\.com$/i', $hostname );
+		}
+		/* Returns '' when the verified IPN may activate $user_id, otherwise the reason it may not */
+		function piereg_ipn_payment_problem( $ipn, $user_id, $option = array() ){
+			$ipn = is_array( $ipn ) ? $ipn : array();
+			$is_test = ( isset( $ipn['test_ipn'] ) && '1' === (string) $ipn['test_ipn'] );
+			if( $is_test !== $this->piereg_paypal_is_sandbox( $option ) ){
+				return 'IPN sandbox/live mode does not match the site setting';
+			}
+			$status = isset( $ipn['payment_status'] ) ? strtolower( trim( (string) $ipn['payment_status'] ) ) : '';
+			if( 'completed' !== $status ){
+				return 'payment_status is not Completed';
+			}
+			$txn_id = isset( $ipn['txn_id'] ) ? trim( (string) $ipn['txn_id'] ) : '';
+			if( '' === $txn_id ){
+				return 'missing txn_id';
+			}
+			$used_by = get_users( array( 'meta_key' => 'pie_paypal_txn_id', 'meta_value' => $txn_id, 'fields' => 'ID', 'number' => 2 ) ); // phpcs:ignore WordPress.DB.SlowDBQuery
+			foreach( (array) $used_by as $used_id ){
+				if( (int) $used_id !== (int) $user_id ){
+					return 'txn_id already used by another account';
+				}
+			}
+			$receiver = (string) apply_filters( 'piereg_paypal_receiver_email', '' );
+			if( '' !== $receiver ){
+				$got = array( strtolower( trim( (string) ( isset( $ipn['receiver_email'] ) ? $ipn['receiver_email'] : '' ) ) ), strtolower( trim( (string) ( isset( $ipn['business'] ) ? $ipn['business'] : '' ) ) ) );
+				if( ! in_array( strtolower( trim( $receiver ) ), $got, true ) ){
+					return 'payment was not sent to the site PayPal account';
+				}
+			}
+			return '';
+		}
+		/*
+			* Math captcha. The browser keeps "token|2|hash" in a cookie (assets/js/prVariablesDeclarationFooter.js joins the three values),
+			* where hash is an HMAC of the answer and the token made with the site's secret salt. The answer can no longer be read back
+			* from the cookie: it used to be the answer plus fixed offsets, base64-encoded. No expiry, so cached pages keep working.
+		*/
+		function piereg_math_captcha_token( $answer ){
+			$token = wp_generate_password( 20, false );
+			return array( $token, '2', $this->piereg_math_captcha_hash( $answer, $token ) );
+		}
+		function piereg_math_captcha_hash( $answer, $token ){
+			return hash_hmac( 'sha256', (int) $answer . '|' . (string) $token, wp_salt( 'nonce' ) . '|piereg_math_captcha' );
+		}
+		/* True when the typed answer belongs to the captcha cookie. $cookie: the cookie value, or its parts split on "|" */
+		function piereg_math_captcha_check( $cookie, $answer ){
+			$parts	= is_array( $cookie ) ? array_values( $cookie ) : explode( '|', (string) $cookie );
+			$answer	= trim( (string) $answer );
+			if( count( $parts ) !== 3 || (string) $parts[1] !== '2' || (string) $parts[0] === '' || ! preg_match( '/^-?[0-9]{1,4}$/', $answer ) ){
+				return false;
+			}
+			return hash_equals( $this->piereg_math_captcha_hash( (int) $answer, $parts[0] ), (string) $parts[2] );
+		}
 		function read_file_from_url($url){
 			$FileData = "";
 			//Read URL By WP_Http
@@ -3242,7 +3307,7 @@ if( !class_exists('PieReg_Base') ){
 								break;
 
 							case 'admin_message_email':
-								$post[$key] = $this->sanitize_validate_as('html',$value);
+								$post[$key] = wp_slash( $this->sanitize_validate_as( 'html', wp_unslash( $value ) ) ); // kses on the unslashed HTML: with WordPress's \" left in, src=\"...\" became &quot; and broke image links
 								break;
 							
 							default:
@@ -3406,7 +3471,7 @@ if( !class_exists('PieReg_Base') ){
 							case 'user_message_email_user_verification_rejected':
 							case 'user_message_email_user_subscription_activated':
 							case 'user_message_email_user_subscription_cancelled':
-								$post[$key] = $this->sanitize_validate_as('html',$value);
+								$post[$key] = wp_slash( $this->sanitize_validate_as( 'html', wp_unslash( $value ) ) ); // kses on the unslashed HTML: with WordPress's \" left in, src=\"...\" became &quot; and broke image links
 								break;
 							
 							default:

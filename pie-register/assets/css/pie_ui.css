@@ -211,7 +211,7 @@ html .ui-button.ui-state-disabled:hover, html .ui-button.ui-state-disabled:activ
 .pieregister-admin .ui-state-highlight, .pieregister-admin .ui-widget-content .ui-state-highlight, .pieregister-admin .ui-widget-header .ui-state-highlight{border:1px solid #fed22f;background:#ffe45c url(images/ui-bg_highlight-soft_75_ffe45c_1x100.png) 50% top repeat-x;color:#363636;}
 .pieregister-admin .ui-state-checked{border:1px solid #dad55e;background:#fffa90;}
 .pieregister-admin .ui-state-highlight a, .pieregister-admin .ui-widget-content .ui-state-highlight a, .pieregister-admin .ui-widget-header .ui-state-highlight a{color:#363636;}
-.pieregister-admin .ui-state-error, .pieregister-admin .ui-widget-content .ui-state-error, .pieregister-admin .ui-widget-header .ui-state-error{border:1px solid #cd0a0a;background:#b81900 url(images/ui-bg_diagonals-thick_18_b81900_40x40.png) 50% 50% repeat;color:#ffffff;}
+.pieregister-admin .ui-state-error, .pieregister-admin .ui-widget-content .ui-state-error, .pieregister-admin .ui-widget-header .ui-state-error{border:1px solid #cd0a0a;background:#b81900;color:#ffffff;}
 .pieregister-admin .ui-state-error a, .pieregister-admin .ui-widget-content .ui-state-error a, .pieregister-admin .ui-widget-header .ui-state-error a{color:#ffffff;}
 .pieregister-admin .ui-state-error-text, .pieregister-admin .ui-widget-content .ui-state-error-text, .pieregister-admin .ui-widget-header .ui-state-error-text{color:#ffffff;}
 .pieregister-admin .ui-priority-primary, .pieregister-admin .ui-widget-content .ui-priority-primary, .pieregister-admin .ui-widget-header .ui-priority-primary{font-weight:bold;}
@@ -227,9 +227,9 @@ html .ui-button.ui-state-disabled:hover, html .ui-button.ui-state-disabled:activ
 .pieregister-admin .ui-widget-header .ui-icon{background-image:url("images/ui-icons_444444_256x240.png");}
 .pieregister-admin .ui-state-hover .ui-icon, .pieregister-admin .ui-state-focus .ui-icon, .pieregister-admin .ui-button:hover .ui-icon, .pieregister-admin .ui-button:focus .ui-icon{background-image:url("images/ui-icons_555555_256x240.png");}
 .pieregister-admin .ui-state-active .ui-icon, .pieregister-admin .ui-button:active .ui-icon{background-image:url("images/ui-icons_ffffff_256x240.png");}
-.pieregister-admin .ui-state-highlight .ui-icon, .pieregister-admin .ui-button .ui-state-highlight.ui-icon{background-image:url("images/ui-icons_777620_256x240.png");}
-.pieregister-admin .ui-state-error .ui-icon, .pieregister-admin .ui-state-error-text .ui-icon{background-image:url("images/ui-icons_cc0000_256x240.png");}
-.pieregister-admin .ui-button .ui-icon{background-image:url("images/ui-icons_777777_256x240.png");}
+.pieregister-admin .ui-state-highlight .ui-icon, .pieregister-admin .ui-button .ui-state-highlight.ui-icon{background-image:url("images/ui-icons_454545_256x240.png");}
+.pieregister-admin .ui-state-error .ui-icon, .pieregister-admin .ui-state-error-text .ui-icon{background-image:url("images/ui-icons_cd0a0a_256x240.png");}
+.pieregister-admin .ui-button .ui-icon{background-image:url("images/ui-icons_888888_256x240.png");}
 /* positioning */
 .pieregister-admin .ui-icon-blank{background-position:16px 16px;}
 .pieregister-admin .ui-icon-caret-1-n{background-position:0 0;}

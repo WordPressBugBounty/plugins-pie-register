@@ -52,11 +52,9 @@ $newpasspageLock = 0;
 				   ( !isset($_REQUEST['action']) || (isset($_REQUEST['action']) && $_REQUEST['action'] != 'pie_login_sms') ) 
 				   )
 			{
-				$pr_error_message = sanitize_text_field(base64_decode(sanitize_text_field(wp_unslash($_GET['pr_key'])))); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only message passed on the post-registration redirect; displayed escaped, no state change
-				if(!empty($pr_error_message))
-					$login_error = apply_filters("piereg_login_after_registration_error",esc_html($pr_error_message));
-				else
-					$login_error = apply_filters("piereg_login_after_registration_error",esc_html(__("Invalid username","pie-register")));
+				// pr_key carries a fixed error code, never message text: the text is looked up on the server
+				$pr_error_code = sanitize_key(wp_unslash($_GET['pr_key'])); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only error code on the login redirect; only selects a fixed message, no state change
+				$login_error = apply_filters("piereg_login_after_registration_error",esc_html(pie_login_redirect_error_message($pr_error_code)));
 			}
 			else if (! empty($action) )
         	{
@@ -228,25 +226,26 @@ $newpasspageLock = 0;
 				}
 			}
         }
+		// Messages are encoded with pie_escape_shortcode_brackets(): the Gutenberg block and Elementor widget output is parsed for shortcodes again
 		if(isset($wp_session['message']) && trim($wp_session['message']) != "" )
 		{
-			$form_data .= '<p class="piereg_login_error"> ' . apply_filters('piereg_messages',wp_kses($wp_session['message'], $pie_register_base->piereg_forms_get_allowed_tags())) . "</p>";
+			$form_data .= '<p class="piereg_login_error"> ' . pie_escape_shortcode_brackets(apply_filters('piereg_messages',wp_kses($wp_session['message'], $pie_register_base->piereg_forms_get_allowed_tags()))) . "</p>";
 			$wp_session['message'] = "";
 		}
 		if ( !empty($login_error) )
-			$form_data .= '<p class="piereg_login_error"> ' . apply_filters('piereg_messages', wp_kses($login_error, $pie_register_base->piereg_forms_get_allowed_tags())) . "</p>";
+			$form_data .= '<p class="piereg_login_error"> ' . pie_escape_shortcode_brackets(apply_filters('piereg_messages', wp_kses($login_error, $pie_register_base->piereg_forms_get_allowed_tags()))) . "</p>";
 
 		if ( !empty($login_success) )
-			$form_data .= '<p class="piereg_message">' . apply_filters('piereg_messages',wp_kses($login_success, $pie_register_base->piereg_forms_get_allowed_tags())) . "</p>";
+			$form_data .= '<p class="piereg_message">' . pie_escape_shortcode_brackets(apply_filters('piereg_messages',wp_kses($login_success, $pie_register_base->piereg_forms_get_allowed_tags()))) . "</p>";
 
 		if ( !empty($login_warning) )
-			$form_data .= '<p class="piereg_warning">' . apply_filters('piereg_messages',wp_kses($login_warning, $pie_register_base->piereg_forms_get_allowed_tags())) . "</p>";
+			$form_data .= '<p class="piereg_warning">' . pie_escape_shortcode_brackets(apply_filters('piereg_messages',wp_kses($login_warning, $pie_register_base->piereg_forms_get_allowed_tags()))) . "</p>";
 
 		if(isset($pie_register_base->pie_post_array['success']) && $pie_register_base->pie_post_array['success'] != "")
-			$form_data .= '<p class="piereg_message">'.apply_filters('piereg_messages',esc_html($pie_register_base->pie_post_array['success'])).'</p>';
+			$form_data .= '<p class="piereg_message">'.pie_escape_shortcode_brackets(apply_filters('piereg_messages',esc_html($pie_register_base->pie_post_array['success']))).'</p>';
 
 		if(isset($pie_register_base->pie_post_array['error']) && $pie_register_base->pie_post_array['error'] != "")
-			$form_data .= '<p class="piereg_login_error">'.apply_filters('piereg_messages',wp_kses($pie_register_base->pie_post_array['error'], $pie_register_base->piereg_forms_get_allowed_tags())).'</p>';
+			$form_data .= '<p class="piereg_login_error">'.pie_escape_shortcode_brackets(apply_filters('piereg_messages',wp_kses($pie_register_base->pie_post_array['error'], $pie_register_base->piereg_forms_get_allowed_tags()))).'</p>';
 
 
 if ( isset($_GET['action']) && ('rp' == $action || 'resetpass' == $action) && ($newpasspageLock == 0) ){
@@ -274,6 +273,10 @@ if ( isset($_GET['action']) && ('rp' == $action || 'resetpass' == $action) && ($
 			$form_data .= $r_pass_form->add_submit();
 			$form_data .= $r_pass_form->add_login_register($pagenow);
 		$form_data .= '</form>';
+}
+elseif ( isset($_GET['piereg_2fa']) && has_filter('piereg_2fa_login_form') ){ // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only decides which screen to show
+	// Two-step verification after a correct password (classes/two_factor.php)
+	$form_data .= apply_filters("piereg_2fa_login_form", "", $piereg_widget);
 }
 elseif ( isset($_GET['action'],$_GET['reference_key'],$_GET['security_token']) && sanitize_key($_REQUEST['action']) == 'pie_login_sms' ){
 	$form_data .= apply_filters("piereg_login_sms_form",$piereg_widget);
@@ -391,6 +394,34 @@ $PieReg = new PieRegister();
 $PieReg->piereg_forms_per_page[ 'login_form' ] = $form_data;
 
 return $form_data;
+}
+
+if(!function_exists("pie_login_redirect_error_message"))
+{
+	/**
+	 * Message for an error code sent in pr_key on a redirect to the login form.
+	 * Unknown codes get the default message, so no text from the URL is ever shown.
+	 */
+	function pie_login_redirect_error_message($code){
+		$messages = apply_filters("piereg_login_redirect_error_messages", array(
+			'invalid_username' => __("Invalid username","pie-register"),
+		));
+		if( is_array($messages) && isset($messages[$code]) && is_string($messages[$code]) )
+			return $messages[$code];
+		return __("Invalid username","pie-register");
+	}
+}
+
+if(!function_exists("pie_escape_shortcode_brackets"))
+{
+	/**
+	 * Encodes [ and ] so a message can never be run as a shortcode when the form
+	 * output passes through do_shortcode() again (Gutenberg block, Elementor widget).
+	 * Browsers show &#91; and &#93; as [ and ].
+	 */
+	function pie_escape_shortcode_brackets($text){
+		return str_replace(array('[', ']'), array('&#91;', '&#93;'), (string) $text);
+	}
 }
 
 if(!function_exists("pie_login_form_captcha"))

@@ -193,6 +193,10 @@ if( (is_array($fields) || is_object($fields)) && sizeof($fields ) > 0 )
                             <option value="%confirm_current_email_url%"><?php esc_html_e("Confirm Current Email URL",'pie-register') ?></option>
                           <?php } ?>
                           <option value="%pending_payment_url%"><?php esc_html_e("Pending Payment URL",'pie-register') ?></option>
+                          <?php if($val == 'two_factor_code') { ?>
+                            <option value="%two_factor_code%"><?php esc_html_e("Two-step verification code",'pie-register') ?></option>
+                            <option value="%code_expiry_minutes%"><?php esc_html_e("Minutes the code works",'pie-register') ?></option>
+                          <?php } ?>
                           <?php if($val == 'user_verification_rejected') { ?>
                             <option value="%verification_rejection_reason%"><?php esc_html_e("Reason for rejecting the user verification",'pie-register') ?></option>
                           <?php } ?>

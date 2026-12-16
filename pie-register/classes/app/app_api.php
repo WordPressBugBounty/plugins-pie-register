@@ -1203,7 +1203,12 @@ class Pie_api extends PieReg_Base {
       
       global $wpdb;
     
+      // Only the account password signs in here. Application passwords are for API calls and never start a login session
+      $app_logins = did_action( 'application_password_did_authenticate' );
       $user_data = wp_authenticate($log,$pwd);
+      if ( ! is_wp_error( $user_data ) && did_action( 'application_password_did_authenticate' ) > $app_logins ) {
+        $user_data = new WP_Error( 'piereg_authentication_failed' );
+      }
       $is_error = ( (is_wp_error($user_data))? true : $user_data );
       
       if ( is_wp_error($user_data) ) { 

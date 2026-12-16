@@ -3,7 +3,7 @@
 Plugin Name: Pie Register - Basic
 Plugin URI: https://pieregister.com/
 Description: Create custom user registration forms, drag & drop form builder, send invitation codes, add conditional logic, 2-step authentication, assign user roles, accept payments and more!
-Version: 4.0.0.1
+Version: 4.0.0.2
 Author: Pie Register
 Author URI: https://pieregister.com/
 Text Domain: pie-register
@@ -48,6 +48,8 @@ require_once(PIEREG_DIR_NAME . '/piereg_walker-nav-menu.php');
 require_once(PIEREG_DIR_NAME . '/classes/cron.php');
 require_once(PIEREG_DIR_NAME . '/classes/analytics.php');
 require_once(PIEREG_DIR_NAME . '/classes/captcha.php');
+// Two-step verification for logins: authenticator app, e-mailed code, backup codes
+require_once(PIEREG_DIR_NAME . '/classes/two_factor.php');
 // New form builder layout
 require_once(PIEREG_DIR_NAME . '/classes/builder.php');
 
@@ -103,6 +105,8 @@ if (!class_exists('PieRegister')) {
 	class PieRegister extends PieReg_Base
 	{
 		var $pie_success, $pie_error, $pie_error_msg, $pie_success_msg, $txn_id, $ipn_log, $ipn_data, $piereg_forms_per_page = array(), $postvars, $pie_pr_dec_vars_array, $pie_pr_backend_dec_vars_array, $pie_ua_renew_account_url, $pie_is_social_renew_account_call, $pie_payment_methods_dat, $pie_after_login_page_redirect_url, $is_pr_preview;
+		// true while Pie Register's own login form or renew flow signs a user in; those flows handle inactive accounts themselves
+		public $piereg_own_signon = false;
 		private $ipn_status, $ipn_debug, $post_block_content, $ipn_response = array(), $piereg_jquery_enable = false;
 
 		function __construct()
@@ -671,9 +675,8 @@ if (!class_exists('PieRegister')) {
 			add_action('wp_footer', array($this, 'print_multi_captcha_skin'));
 			add_action('wp_footer', array($this, 'pie_update_user_meta_admin_hash'));
 
-			if (in_array($GLOBALS['pagenow'], array('wp-login.php'))) {
-				add_filter('wp_authenticate_user', array($this, 'pie_check_status_on_login'), 10, 2);
-			}
+			// Every password login (wp-login.php, XML-RPC, other plugins' login forms) must refuse accounts that are not active yet
+			add_filter('wp_authenticate_user', array($this, 'pie_check_status_on_login'), 10, 2);
 
 			// Send user notification when user is deleted from unverified users.
 			add_action('piereg_before_deleting_user_unverified_list', array($this, 'piereg_user_notification_user_verification_rejected'), 2);
@@ -1047,12 +1050,8 @@ if (!class_exists('PieRegister')) {
 				$mathCaptchaOperator = "-";
 			}
 
-			$mathCaptchaResult1 = $mathCaptchaResult + 12;
-			$mathCaptchaResult2 = $mathCaptchaResult + 786;
-			$mathCaptchaResult3 = $mathCaptchaResult - 5;
-			$mathCaptchaResult1 = base64_encode($mathCaptchaResult1);
-			$mathCaptchaResult2 = base64_encode($mathCaptchaResult2);
-			$mathCaptchaResult3 = base64_encode($mathCaptchaResult3);
+			// Three values for the captcha cookie; the answer itself is not among them (piereg_math_captcha_token() in classes/base.php)
+			list( $mathCaptchaResult1, $mathCaptchaResult2, $mathCaptchaResult3 ) = $this->piereg_math_captcha_token( $mathCaptchaResult );
 			$matchCapImage_name = wp_rand(0, 10);
 			$matchCapColor = array('rgba(0, 0, 0, 0.6)', 'rgba(153, 31, 0, 0.9)', 'rgba(64, 171, 229,0.8)', 'rgba(0, 61, 21, 0.8)', 'rgba(0, 0, 204, 0.7)', 'rgba(0, 0, 0, 0.5)', 'rgba(198, 81, 209, 1.0)', 'rgba(0, 0, 999, 0.5)', 'rgba(0, 0, 0, 0.5)', 'rgba(0, 0, 0, 0.5)', 'rgba(255, 63, 143, 0.9)');
 
@@ -2896,10 +2895,7 @@ if (!class_exists('PieRegister')) {
 									$piereg_cookie_array =  isset($_COOKIE['tab_' . $currentTabId . '_piereg_math_captcha_Login_form']) ? sanitize_text_field(wp_unslash($_COOKIE['tab_' . $currentTabId . '_piereg_math_captcha_Login_form'])) : "";
 									$piereg_cookie_array =  (0 < strpos($piereg_cookie_array, '|')) ? $piereg_cookie_array : "";
 									$piereg_cookie_array = explode("|", $piereg_cookie_array);
-									$cookie_result1 = (intval(base64_decode($piereg_cookie_array[0])) - 12);
-									$cookie_result2 = (intval(base64_decode($piereg_cookie_array[1])) - 786);
-									$cookie_result3 = (intval(base64_decode($piereg_cookie_array[2])) + 5);
-									if (($cookie_result1 == $cookie_result2) && ($cookie_result3 == $this->pie_post_array['piereg_math_captcha_login'])) {
+									if( $this->piereg_math_captcha_check( $piereg_cookie_array, $this->pie_post_array['piereg_math_captcha_login'] ) ) {
 									} else {
 										if ($this->piereg_authentication($this->pie_post_array['log'], $this->pie_post_array['pwd'])) {
 											$errors->add('login-error', apply_filters("Invalid_Security_Code", esc_html__('Invalid Security Code', 'pie-register')));
@@ -2916,10 +2912,7 @@ if (!class_exists('PieRegister')) {
 									$piereg_cookie_array =  isset($_COOKIE['tab_' . $currentTabId . '_piereg_math_captcha_Login_form_widget']) ? sanitize_text_field(wp_unslash($_COOKIE['tab_' . $currentTabId . '_piereg_math_captcha_Login_form_widget'])) : "";
 									$piereg_cookie_array =  (0 < strpos($piereg_cookie_array, '|')) ? $piereg_cookie_array : "";
 									$piereg_cookie_array = explode("|", $piereg_cookie_array);
-									$cookie_result1 = (intval(base64_decode($piereg_cookie_array[0])) - 12);
-									$cookie_result2 = (intval(base64_decode($piereg_cookie_array[1])) - 786);
-									$cookie_result3 = (intval(base64_decode($piereg_cookie_array[2])) + 5);
-									if (($cookie_result1 == $cookie_result2) && ($cookie_result3 == $this->pie_post_array['piereg_math_captcha_login_widget'])) {
+									if( $this->piereg_math_captcha_check( $piereg_cookie_array, $this->pie_post_array['piereg_math_captcha_login_widget'] ) ) {
 									} else {
 										if ($this->piereg_authentication($this->pie_post_array['log'], $this->pie_post_array['pwd'])) {
 											$errors->add('login-error', apply_filters("Invalid_Security_Code", esc_html__('Invalid Security Code', 'pie-register')));
@@ -2988,8 +2981,9 @@ if (!class_exists('PieRegister')) {
 							$piereg_secure_cookie = false;
 							$piereg_secure_cookie = $this->PR_IS_SSL();
 							if ($this->piereg_authentication($this->pie_post_array['log'], $this->pie_post_array['pwd'])) {
-
+								$this->piereg_own_signon = true;
 								$user = wp_signon($creds, $piereg_secure_cookie);
+								$this->piereg_own_signon = false;
 
 								if (!is_wp_error($user)) {
 									$this->piereg_delete_authentication();
@@ -3010,8 +3004,8 @@ if (!class_exists('PieRegister')) {
 							}
 							$errors->add('login-error', apply_filters("piereg_login_error", $user_login_error));
 							if (isset($this->pie_post_array['piereg_login_after_registration']) && $option['login_after_register'] == 1) {
-								$error_message = base64_encode(esc_html__("Invalid username", "pie-register"));
-								wp_safe_redirect($this->pie_modify_custom_url($this->pie_login_url(), "pr_invalid_username=true&pr_key={$error_message}"));
+								// A fixed code: login_form.php maps it to the message (pie_login_redirect_error_message())
+								wp_safe_redirect($this->pie_modify_custom_url($this->pie_login_url(), "pr_invalid_username=true&pr_key=invalid_username"));
 								exit;
 							}
 						} else {
@@ -3155,6 +3149,9 @@ if (!class_exists('PieRegister')) {
 		}
 		function pie_check_status_on_login($user, $password)
 		{
+			if ( $this->piereg_own_signon ) {
+				return $user; // the Pie Register login form and renew flow check the account status themselves
+			}
 			$errors = new WP_Error();
 			if (! $user instanceof WP_User) {
 				return $user;
@@ -3758,23 +3755,15 @@ if (!class_exists('PieRegister')) {
 			if ($this->check_enable_payment_method() == "false") {
 				$this->pie_save_registration();
 			} else if (($this->check_enable_payment_method()) == "true") {
-				$pricing_key_number = 0;
-				$pricing_payment_amount = 0;
 				$posted_form_id = isset($_POST['form_id']) ? intval($_POST['form_id']) : 0;
-				if (isset($_POST['pricing'])) {
-					$posted_pricing = sanitize_text_field(wp_unslash($_POST['pricing']));
-					$piereg_form_pricing_fields = get_option("piereg_form_pricing_fields");
-					foreach ($piereg_form_pricing_fields['form_id_' . $posted_form_id]['display'] as $pricing_key => $pricing_value) {
-						if ($pricing_value == $posted_pricing) {
-							$pricing_key_number = $pricing_key;
-							break;
-						}
-					}
-					$pricing_payment_amount = $piereg_form_pricing_fields['form_id_' . $posted_form_id]["starting_price"][$pricing_key_number];
-				}
+				$pricing_payment_amount = $this->piereg_registration_payment_amount($posted_form_id);
+				$form_payment_gateways  = $this->piereg_form_payment_gateways($posted_form_id);
 
 				$select_payment_method = isset($_POST['select_payment_method']) ? sanitize_text_field(wp_unslash($_POST['select_payment_method'])) : null;
-				if (
+				if (!empty($form_payment_gateways) && $pricing_payment_amount > 0 && !in_array($select_payment_method, $form_payment_gateways, true)) {
+					// The form charges a fee: a missing or unknown payment method must not create an account
+					$this->pie_post_array['error'] = esc_html__("Please select a payment method", "pie-register");
+				} else if (
 					(isset($select_payment_method) and trim($select_payment_method) != "" and $select_payment_method != "select")
 					//|| ($pricing_payment_amount <= 0)
 				) {
@@ -3829,6 +3818,14 @@ if (!class_exists('PieRegister')) {
 				global $errors;
 				$errors = new WP_Error();
 				$errors->add("registration-error", "Invalid Form");
+				return false;
+			}
+
+			// The posted form_id must name a form that would be shown: registration on, form enabled and not deleted
+			if (!$this->piereg_registration_form_is_open($form_id)) {
+				global $errors;
+				$errors = new WP_Error();
+				$errors->add("registration-error", esc_html__("Registration is currently closed.", "pie-register"));
 				return false;
 			}
 
@@ -3909,7 +3906,8 @@ if (!class_exists('PieRegister')) {
 				$pricing_activation_cycle = 0;
 				$piereg_form_pricing_fields = "";
 
-				if (isset($_POST['pricing'])) {
+				// A posted plan only counts when the form has plans; otherwise the default amount applies
+				if (isset($_POST['pricing']) && !empty($this->piereg_form_pricing_plans($form_id))) {
 					$posted_pricing = sanitize_text_field(wp_unslash($_POST['pricing']));
 					$piereg_form_pricing_fields = get_option("piereg_form_pricing_fields");
 					foreach ($piereg_form_pricing_fields['form_id_' . intval($form_id)]['display'] as $pricing_key => $pricing_value) {
@@ -4011,6 +4009,12 @@ if (!class_exists('PieRegister')) {
 				// until multiple payment gateways release we use this variable to get away with multiple gateway process
 				$isPayPalStandard = false;
 				$select_payment_method = isset($_POST['select_payment_method']) ? sanitize_text_field(wp_unslash($_POST['select_payment_method'])) : null;
+				// Only a gateway that is enabled and offered by this form's pricing field is accepted; anything else is ignored
+				$form_payment_gateways = $this->piereg_form_payment_gateways($form_id);
+				if (!in_array($select_payment_method, $form_payment_gateways, true)) {
+					$select_payment_method = null;
+				}
+				$payment_required = (!empty($form_payment_gateways) && floatval($pricing_payment_amount) > 0);
 				if (isset($select_payment_method) && $select_payment_method == 'PaypalStandard') {
 					$isPayPalStandard = true;
 				}
@@ -4025,6 +4029,12 @@ if (!class_exists('PieRegister')) {
 				}
 
 
+				if ($payment_required && !isset($select_payment_method)) {
+					// Backstop: a fee is due but no gateway was chosen, so keep the account locked until payment is confirmed
+					update_user_meta($user_id, 'active', 0);
+					update_user_meta($user_id, 'register_type', "payment_verify");
+					$this->pie_post_array['error'] = esc_html__("Please select a payment method", "pie-register");
+				} else
 				/*Goto payment method Like check_payment_method_paypal*/
 				if ($isPayPalStandard == false && $this->check_enable_payment_method() == "true" && ($checkStartPayment || isset($select_payment_method))) {
 
@@ -5205,8 +5215,13 @@ if (!class_exists('PieRegister')) {
 				global $wpdb;
 				$piereg 	= get_option(OPTION_PIE_REGISTER);
 				$codetable	= $this->codeTable();
+				// Keep the message set earlier in this request by the bulk action (activate, deactivate, delete) so the page can show it
+				$piereg_bulk_notice		= (isset($this->pie_post_array['notice'])) ? $this->pie_post_array['notice'] : '';
 				// phpcs:ignore WordPress.Security.NonceVerification.Missing -- sanitized copy only; every change below is gated by its own wp_verify_nonce() and the page requires piereg_manage_cap
 				$this->pie_post_array	= $this->piereg_sanitize_post_data('piereg_invitation_code', ((isset($_POST) && !empty($_POST)) ? $_POST : array()));
+				if (!empty($piereg_bulk_notice)) {
+					$this->pie_post_array['notice'] = $piereg_bulk_notice;
+				}
 				$_data_updated	= false;
 
 				if (isset($this->pie_post_array['invi_del_id'])) {
@@ -5215,7 +5230,7 @@ if (!class_exists('PieRegister')) {
 					if (isset($this->pie_post_array['piereg_invitation_code_del_form_nonce']) && wp_verify_nonce($this->pie_post_array['piereg_invitation_code_del_form_nonce'], 'piereg_wp_invitation_code_del_form_nonce')) {
 						// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- table name from $wpdb->prefix (codeTable()); custom plugin table, no WP API
 						if ($wpdb->query($wpdb->prepare("DELETE FROM $codetable WHERE id = %d", $this->pie_post_array['invi_del_id'])))
-							$this->pie_post_array['notice'] = esc_html__("Invitation code deleted.", "pie-register");
+							$this->pie_post_array['notice'] = esc_html__("Invitation code deleted", "pie-register");
 						else
 							$this->pr_error_log($wpdb->last_error . ($this->get_error_log_info(__FUNCTION__, __LINE__, __FILE__)));
 					} else {
@@ -5305,8 +5320,11 @@ if (!class_exists('PieRegister')) {
 
 							if (!$codeadded && $count_code != $count_added_code && !isset($this->pie_post_array['error'])) {
 								$count_not_added_code = $count_code - $count_added_code - $count_special_char;
-								$this->pie_post_array['notice'] = $count_not_added_code . esc_html__(" invitation Code(s) already exists", "pie-register");
+								// Nothing was added, so this is shown as an error, not a success notice
+								$this->pie_post_array['error'] = $count_not_added_code . esc_html__(" invitation Code(s) already exists", "pie-register") . '.';
 							} elseif ($codeadded) {
+								// The codes were added: show an empty form again (usage is kept, it is saved as the default)
+								unset($this->pie_post_array['piereg_codepass'], $this->pie_post_array['invitation_code_prefix'], $this->pie_post_array['invitation_code_numbers'], $this->pie_post_array['invitation_code_length'], $this->pie_post_array['invitation_code_description']);
 								if (isset($this->pie_post_array['invitation_code_usage']) && is_numeric($this->pie_post_array['invitation_code_usage']) && $this->pie_post_array['invitation_code_usage'] >= 0) {
 									$piereg["invitation_code_usage"] = $this->pie_post_array['invitation_code_usage'];
 
@@ -6477,19 +6495,14 @@ if (!class_exists('PieRegister')) {
 				$piereg = get_option(OPTION_PIE_REGISTER);
 				// phpcs:disable WordPress.Security.NonceVerification -- PayPal IPN server-to-server callback (cannot carry a nonce); authenticated by the PayPal host check and the _notify-validate round trip below
 				$hostname = gethostbyaddr(isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '');
-				if (! preg_match('/paypal\.com$/', $hostname)) {
+				if (! $this->piereg_paypal_host_ok($hostname)) {
 					$this->ipn_status = 'Validation post isn\'t from PayPal';
 					$this->log_ipn_results(false);
 					return false;
 				}
 
-				if (isset($this->txn_id, $_POST['txn_id']) && (sanitize_text_field(wp_unslash($_POST['txn_id'])) == $this->txn_id)) {
-					$this->ipn_status = "txn_id have a duplicate";
-					$this->log_ipn_results(false);
-					return false;
-				}
-				// parse the paypal URL
-				$paypal_url = (isset($_POST['test_ipn']) && $_POST['test_ipn'] == 1) ? PIE_SSL_SAND_URL : PIE_SSL_P_URL;
+				// Verify with the PayPal environment the site is set to, never the one the request asks for
+				$paypal_url = $this->piereg_paypal_is_sandbox($piereg) ? PIE_SSL_SAND_URL : PIE_SSL_P_URL;
 
 				$response = wp_remote_post($paypal_url, array(
 					'method'    => 'POST',
@@ -6619,8 +6632,15 @@ if (!class_exists('PieRegister')) {
 				if (!is_numeric($user_id))
 					return false;
 
-				$user 		= new WP_User($user_id);
 				$option 	= get_option(OPTION_PIE_REGISTER);
+				// phpcs:ignore WordPress.Security.NonceVerification.Missing -- PayPal IPN fields, only reached from validate_ipn() after PayPal confirmed the notification
+				$ipn_problem = $this->piereg_ipn_payment_problem(map_deep(wp_unslash($_POST), 'sanitize_text_field'), $user_id, $option);
+				if ('' !== $ipn_problem) {
+					$this->ipn_status = 'IPN not accepted: ' . $ipn_problem;
+					return false;
+				}
+
+				$user 		= new WP_User($user_id);
 				update_user_meta($user_id, 'active', 1);
 				// phpcs:disable WordPress.Security.NonceVerification.Missing -- PayPal IPN fields, only reached from validate_ipn() after PayPal confirmed the notification
 				update_user_meta($user_id, 'pie_paypal_txn_id', isset($_POST['txn_id']) ? sanitize_text_field(wp_unslash($_POST['txn_id'])) : '');
@@ -7049,12 +7069,10 @@ if (!class_exists('PieRegister')) {
 						if (isset($this->pie_post_array['error']) && $this->pie_post_array['error'] != "")
 							$output .= '<p class="piereg_login_error">' . apply_filters('piereg_messages', $this->pie_post_array['error']) . '</p>';
 
-						// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only status message passed back on redirect; decoded value is reduced to plain text by sanitize_text_field()
-						if (isset($_GET['pr_msg'], $_GET['type']) && !empty($_GET['pr_msg']) && $_GET['type'] == "success")
-							$output .= '<p class="piereg_message">' . apply_filters('piereg_messages', sanitize_text_field(base64_decode(sanitize_text_field(wp_unslash($_GET['pr_msg']))))) . '</p>';
-						elseif (isset($_GET['pr_msg'], $_GET['type']) && !empty($_GET['pr_msg']) && $_GET['type'] == "error")
-							$output .= '<p class="piereg_login_error">' . apply_filters('piereg_messages', sanitize_text_field(base64_decode(sanitize_text_field(wp_unslash($_GET['pr_msg']))))) . '</p>';
-						// phpcs:enable WordPress.Security.NonceVerification.Recommended
+						// pr_msg carries a fixed message code, never message text (see piereg_profile_redirect_message())
+						$pr_profile_message = (isset($_GET['pr_msg']) && !empty($_GET['pr_msg'])) ? $this->piereg_profile_redirect_message(sanitize_key(wp_unslash($_GET['pr_msg']))) : false; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only message code on the redirect back to the profile page; only selects a fixed message
+						if ($pr_profile_message)
+							$output .= '<p class="' . ('success' === $pr_profile_message['type'] ? 'piereg_message' : 'piereg_login_error') . '">' . str_replace(array('[', ']'), array('&#91;', '&#93;'), apply_filters('piereg_messages', esc_html($pr_profile_message['text']))) . '</p>';
 
 						if (file_exists(PIEREG_DIR_NAME . "/edit_form.php"))
 							require_once(PIEREG_DIR_NAME . "/edit_form.php");
@@ -7512,7 +7530,9 @@ if (!class_exists('PieRegister')) {
 					$piereg_secure_cookie = $this->PR_IS_SSL();
 					// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- callers verify their nonce (renew_account); login/password are passed unaltered to wp_authenticate(), the result is not used
 					if ($this->piereg_authentication((isset($_POST['log']) ? $_POST['log'] : null), (isset($_POST['pwd']) ? trim($_POST['pwd']) : ''))) {
+						$this->piereg_own_signon = true;
 						$user = wp_signon($creds, $piereg_secure_cookie);
+						$this->piereg_own_signon = false;
 						if (!is_wp_error($user)) {
 							$this->piereg_delete_authentication();
 						}
@@ -7617,7 +7637,7 @@ if (!class_exists('PieRegister')) {
 				if (!$wpdb->query($wpdb->prepare("DELETE FROM $codetable WHERE `id` IN($format)", $array_ids))) {
 					$this->pr_error_log($wpdb->last_error . ($this->get_error_log_info(__FUNCTION__, __LINE__, __FILE__)));
 				} else {
-					$this->pie_post_array['notice'] = esc_html__("Invitation code deleted.", "pie-register");
+					$this->pie_post_array['notice'] = esc_html__("Invitation code deleted", "pie-register");
 				}
 			}
 			function active_or_unactive_invitation_codes($ids = "0", $status = "1")
@@ -7631,8 +7651,9 @@ if (!class_exists('PieRegister')) {
 				$placeholders 	= array_fill(0, $count_ids, '%d');
 				$format 		= implode(', ', $placeholders);
 
+				// 0 rows changed (the codes already had this status) is not an error
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.DirectDatabaseQuery,PluginCheck.Security.DirectDB.UnescapedDBParameter -- table name from $wpdb->prefix; $format is a list of %d placeholders, one per id
-				if (!$wpdb->query($wpdb->prepare("UPDATE $codetable SET `status`= %s WHERE `id` IN($format)", array_merge(array($status), $array_ids)))) {
+				if (false === $wpdb->query($wpdb->prepare("UPDATE $codetable SET `status`= %s WHERE `id` IN($format)", array_merge(array($status), $array_ids)))) {
 					$this->pr_error_log($wpdb->last_error . ($this->get_error_log_info(__FUNCTION__, __LINE__, __FILE__)));
 				} else {
 					$this->pie_post_array['notice'] = esc_html__("Status has been changed", "pie-register");
@@ -7930,6 +7951,82 @@ if (!class_exists('PieRegister')) {
 			{
 				return get_option("users_can_register");
 			}
+
+			/**
+			 * Whether a registration may be saved through this form. Mirrors the checks made when the
+			 * form is displayed: "Anyone can register" is on, and the form exists, is enabled and is not deleted.
+			 */
+			function piereg_registration_form_is_open($form_id)
+			{
+				$form_id = (int) $form_id;
+				if ($form_id <= 0 || !$this->is_anyone_can_register()) {
+					return false;
+				}
+				$form_fields = get_option("piereg_form_fields_" . $form_id);
+				if (empty($form_fields)) {
+					return false;
+				}
+				$form_option = get_option("piereg_form_field_option_" . $form_id);
+				if (!is_array($form_option) || !isset($form_option['Status']) || 'enable' !== trim((string) $form_option['Status'])) {
+					return false;
+				}
+				if (isset($form_option['IsDeleted']) && 1 == trim((string) $form_option['IsDeleted'])) {
+					return false;
+				}
+				return (bool) apply_filters('piereg_registration_form_is_open', true, $form_id);
+			}
+			/**
+			 * Payment gateways a visitor may choose on a form: enabled site-wide and allowed by the form's pricing field.
+			 * An empty array means the form takes no payment.
+			 */
+			function piereg_form_payment_gateways($form_id)
+			{
+				$enabled_gateways = $this->payment_gateways_list();
+				if (empty($enabled_gateways) || (int) $form_id <= 0) {
+					return array();
+				}
+				foreach ((array) maybe_unserialize($this->getCurrentFields((int) $form_id)) as $form_field) {
+					if (is_array($form_field) && isset($form_field['type']) && 'pricing' === $form_field['type']) {
+						$allowed_gateways = isset($form_field['allow_payment_gateways']) ? (array) $form_field['allow_payment_gateways'] : array();
+						return array_values(array_intersect($allowed_gateways, array_keys($enabled_gateways)));
+					}
+				}
+				return array();
+			}
+			/**
+			 * Pricing plans saved for a form (empty when the pricing field has none).
+			 */
+			function piereg_form_pricing_plans($form_id)
+			{
+				$pricing_fields = get_option("piereg_form_pricing_fields");
+				$key = 'form_id_' . ((int) $form_id);
+				if (is_array($pricing_fields) && isset($pricing_fields[$key]['display']) && is_array($pricing_fields[$key]['display']) && !empty($pricing_fields[$key]['display'])) {
+					return $pricing_fields[$key];
+				}
+				return array();
+			}
+			/**
+			 * Amount a new registration on this form must pay, worked out the same way pie_save_registration() does.
+			 */
+			function piereg_registration_payment_amount($form_id)
+			{
+				// phpcs:disable WordPress.Security.NonceVerification.Missing -- only called while handling a registration whose nonce pie_main() verified
+				$plans = $this->piereg_form_pricing_plans($form_id);
+				if (isset($_POST['pricing']) && !empty($plans)) {
+					$posted_pricing = sanitize_text_field(wp_unslash($_POST['pricing']));
+					$plan_key = 0;
+					foreach ($plans['display'] as $pricing_key => $pricing_value) {
+						if ($pricing_value == $posted_pricing) {
+							$plan_key = $pricing_key;
+							break;
+						}
+					}
+					return isset($plans['starting_price'][$plan_key]) ? floatval($plans['starting_price'][$plan_key]) : 0.0;
+				}
+				// phpcs:enable WordPress.Security.NonceVerification.Missing
+				$option = get_option(OPTION_PIE_REGISTER);
+				return isset($option['payment_setting_amount']) ? floatval($option['payment_setting_amount']) : 0.0;
+			}
 			function piereg_ssl_template_redirect()
 			{
 				if (!is_admin() && ((defined("FORCE_SSL_ADMIN") && FORCE_SSL_ADMIN == true) && !is_ssl())) { #checkbyM
@@ -7954,6 +8051,7 @@ if (!class_exists('PieRegister')) {
 					$global_options = $piereg_global_options;
 					$success_message = "";
 					$type = "success";
+					$message_code = "link_invalid"; // sent in pr_msg; piereg_profile_redirect_message() maps it to the text
 					if (($_GET['action'] == "current_email_verify") && (isset($_GET['key']) && !empty($_GET['key'])) && (isset($_GET['login']) && !empty($_GET['login']))) {
 						$email_verify_orignal_key = get_user_meta($user_data_temp->data->ID, "new_email_address_hashed", true);
 
@@ -7994,6 +8092,7 @@ if (!class_exists('PieRegister')) {
 								$this->pr_error_log("'The e-mail could not be sent. Possible reason: mail() function may have disabled by your host.'" . ($this->get_error_log_info(__FUNCTION__, __LINE__, __FILE__)));
 								$print_message = esc_html__("There was a problem sending the email.", 'pie-register');
 								$type = "0";
+								$message_code = "email_send_failed";
 							}
 
 							/*
@@ -8003,6 +8102,7 @@ if (!class_exists('PieRegister')) {
 							if (empty($print_message)) {
 								$print_message = esc_html__("Use the link sent to your email to verify and apply the change.", "pie-register");
 								$type = "success";
+								$message_code = "email_change_sent";
 							}
 						} else {
 							$print_message = esc_html__('Verification link has expired or is invalid.', 'pie-register');
@@ -8016,11 +8116,13 @@ if (!class_exists('PieRegister')) {
 							if (is_wp_error($user_id_temp)) {
 								$print_message = esc_html__('There was a problem updating the new Email address, try again.', 'pie-register');
 								$type = "error";
+								$message_code = "email_update_failed";
 							} else {
 								delete_user_meta($user_data_temp->data->ID, "new_email_address_hashed");
 								delete_user_meta($user_data_temp->data->ID, "new_email_address");
 								$print_message = esc_html__("New email address has been verified. Account email address has been changed.", "pie-register");
 								$type = "success";
+								$message_code = "email_changed";
 							}
 						} else {
 							$print_message = esc_html__('Verification link has expired or is invalid.', 'pie-register');
@@ -8029,14 +8131,29 @@ if (!class_exists('PieRegister')) {
 					}
 
 					if (is_user_logged_in()) {
-						$print_message = base64_encode($print_message);
-						wp_safe_redirect($this->get_page_uri($global_options["alternate_profilepage"], "edit_user=1&pr_msg={$print_message}&type={$type}"));
+						// A fixed code, not the text: the profile page looks the message up
+						wp_safe_redirect($this->get_page_uri($global_options["alternate_profilepage"], "edit_user=1&pr_msg={$message_code}&type={$type}"));
 						exit;
 					} else {
 						$_POST[$type] = $print_message;
 					}
 				}
 				// phpcs:enable WordPress.Security.NonceVerification.Recommended
+			}
+			/**
+			 * Message for a code sent in pr_msg on the redirect back to the profile page after an e-mail change step.
+			 * Returns array( 'type' => 'success'|'error', 'text' => ... ), or false for an unknown code.
+			 */
+			function piereg_profile_redirect_message($code)
+			{
+				$messages = array(
+					'email_change_sent'   => array('type' => 'success', 'text' => __("Use the link sent to your email to verify and apply the change.", "pie-register")),
+					'email_changed'       => array('type' => 'success', 'text' => __("New email address has been verified. Account email address has been changed.", "pie-register")),
+					'email_send_failed'   => array('type' => 'error',   'text' => __("There was a problem sending the email.", "pie-register")),
+					'email_update_failed' => array('type' => 'error',   'text' => __("There was a problem updating the new Email address, try again.", "pie-register")),
+					'link_invalid'        => array('type' => 'error',   'text' => __("Verification link has expired or is invalid.", "pie-register")),
+				);
+				return isset($messages[$code]) ? $messages[$code] : false;
 			}
 			/*
 			* PR Rated

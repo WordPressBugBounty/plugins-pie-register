@@ -74,6 +74,8 @@
                         	<a href="admin.php?page=pie-settings&tab=security&subtab=sbasic"><?php esc_html_e("Basic",'pie-register') ?></a></li>
                         <li class="<?php echo ($subaction == "sadvanced") ? esc_attr($active) :""; ?>">
                         	<a href="admin.php?page=pie-settings&tab=security&subtab=sadvanced"><?php esc_html_e("Advanced",'pie-register') ?></a></li>
+                        <li class="<?php echo ($subaction == "stwofactor") ? esc_attr($active) :""; ?>">
+                        	<a href="admin.php?page=pie-settings&tab=security&subtab=stwofactor"><?php esc_html_e("Two-Factor",'pie-register') ?></a></li>
                     </ul>
                 </li>
             </ul>
@@ -112,8 +114,12 @@
                         if($action == "security" && $subaction == "" || $subaction == "sbasic") { 
                             
                             $this->require_once_file(PIEREG_DIR_NAME.'/menus/settings/PieRegSecurityBasic.php');
-                        
-                        } else {	
+
+                        } elseif($subaction == "stwofactor") {
+
+                            do_action('piereg_security_two_factor_page'); // classes/two_factor.php
+
+                        } else {
                         
                             $this->require_once_file(PIEREG_DIR_NAME.'/menus/settings/PieRegSecurityAdvance.php');		
                         }

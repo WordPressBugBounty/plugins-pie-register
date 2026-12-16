@@ -481,11 +481,8 @@ class Registration_form extends PieReg_Base
 					$piereg_cookie_raw = isset( $_COOKIE['tab_'.$currentTabId.'_piereg_math_captcha_registration'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['tab_'.$currentTabId.'_piereg_math_captcha_registration'] ) ) : "";
 					$piereg_cookie_array =  ( 0 < strpos( $piereg_cookie_raw, '|' ) ) ? $piereg_cookie_raw : "";
 					$piereg_cookie_array = explode("|",$piereg_cookie_array);
-					$cookie_result1 = (intval(base64_decode($piereg_cookie_array[0])) - 12);
-					$cookie_result2 = (intval(base64_decode($piereg_cookie_array[1])) - 786);
-					$cookie_result3 = (intval(base64_decode($piereg_cookie_array[2])) + 5);
 					$field_name = sanitize_text_field(wp_unslash($_POST['piereg_math_captcha']));
-					if( ($cookie_result1 == $cookie_result2) && ($cookie_result3 == $field_name)){
+					if( $this->piereg_math_captcha_check( $piereg_cookie_array, $field_name ) ){
 					}
 					else{
 						$errors->add('math_captcha_mismatch',"<strong>".esc_html(ucwords(__('error','pie-register')))."</strong>: ". apply_filters("piereg_Invalid_Security_Code",__("Invalid Math Captcha", 'pie-register')));
@@ -497,11 +494,8 @@ class Registration_form extends PieReg_Base
 					$piereg_cookie_raw = isset( $_COOKIE['tab_'.$currentTabId.'_piereg_math_captcha_registration_widget'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['tab_'.$currentTabId.'_piereg_math_captcha_registration_widget'] ) ) : "";
 					$piereg_cookie_array =  ( 0 < strpos( $piereg_cookie_raw, '|' ) ) ? $piereg_cookie_raw : "";
 					$piereg_cookie_array = explode("|",$piereg_cookie_array);
-					$cookie_result1 = (intval(base64_decode($piereg_cookie_array[0])) - 12);
-					$cookie_result2 = (intval(base64_decode($piereg_cookie_array[1])) - 786);
-					$cookie_result3 = (intval(base64_decode($piereg_cookie_array[2])) + 5);
 					$field_name = sanitize_text_field(wp_unslash($_POST['piereg_math_captcha_widget']));
-					if( ($cookie_result1 == $cookie_result2) && ($cookie_result3 == $field_name)){
+					if( $this->piereg_math_captcha_check( $piereg_cookie_array, $field_name ) ){
 					}
 					else{
 						$errors->add('math_captcha_mismatch',"<strong>".esc_html(ucwords(__('error','pie-register')))."</strong>: ". apply_filters("piereg_Invalid_Security_Code",__("Invalid Math Captcha", 'pie-register')));
@@ -620,7 +614,14 @@ class Registration_form extends PieReg_Base
 								$this->pr_error_log($wpdb->last_error.($this->get_error_log_info(__FUNCTION__,__LINE__,__FILE__)));
 							}	
 						}
-						update_user_meta($user_id, "invite_code", $this->pie_post_array['invitation']);							
+						// Save the code as it is stored, so a code typed in other letter case still matches it in exports and reports
+						$invite_code = $this->pie_post_array['invitation'];
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- custom plugin table, no WP API; table name from codeTable() ($wpdb->prefix), code value bound with prepare()
+						$stored_code = $wpdb->get_var( $wpdb->prepare("SELECT `name` FROM ".$this->codeTable()." WHERE `name`=%s LIMIT 1", htmlentities($invite_code)) );
+						if( !empty($stored_code) ){
+							$invite_code = html_entity_decode($stored_code);
+						}
+						update_user_meta($user_id, "invite_code", $invite_code);
 					} //  dropdown_ur
 					else if($field['type']=="custom_role" && isset($this->pie_post_array['custom_role']))
 					{	

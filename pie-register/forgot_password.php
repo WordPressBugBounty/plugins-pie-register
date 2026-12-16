@@ -48,10 +48,7 @@ function pieResetFormOutput($piereg_widget = false){
 						$piereg_cookie_value = isset( $_COOKIE['tab_'.$currentTabId.'_piereg_math_captcha_forgot_password'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['tab_'.$currentTabId.'_piereg_math_captcha_forgot_password'] ) ) : '';
 						$piereg_cookie_array =  ( 0 < strpos( $piereg_cookie_value, '|' ) ) ? $piereg_cookie_value : "";
 						$piereg_cookie_array = explode("|",$piereg_cookie_array);
-						$cookie_result1 = (intval(base64_decode($piereg_cookie_array[0])) - 12);
-						$cookie_result2 = (intval(base64_decode($piereg_cookie_array[1])) - 786);
-						$cookie_result3 = (intval(base64_decode($piereg_cookie_array[2])) + 5);
-						if( ($cookie_result1 == $cookie_result2) && ($cookie_result3 == $pie_register_base->pie_post_array['piereg_math_captcha_forgot_pass'])){
+						if( $pie_register_base->piereg_math_captcha_check( $piereg_cookie_array, $pie_register_base->pie_post_array['piereg_math_captcha_forgot_pass'] ) ){
 						}
 						else{
 							$error[] = $invalidcaptchaerror;
@@ -64,10 +61,7 @@ function pieResetFormOutput($piereg_widget = false){
 						$piereg_cookie_value = isset( $_COOKIE[ 'tab_'.$currentTabId.'_piereg_math_captcha_forgot_password_widget' ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ 'tab_'.$currentTabId.'_piereg_math_captcha_forgot_password_widget' ] ) ) : '';
 						$piereg_cookie_array = ( 0 < strpos( $piereg_cookie_value, '|' ) ) ? $piereg_cookie_value : "";
 						$piereg_cookie_array = explode("|",$piereg_cookie_array);
-						$cookie_result1 = (intval(base64_decode($piereg_cookie_array[0])) - 12);
-						$cookie_result2 = (intval(base64_decode($piereg_cookie_array[1])) - 786);
-						$cookie_result3 = (intval(base64_decode($piereg_cookie_array[2])) + 5);
-						if( ($cookie_result1 == $cookie_result2) && ($cookie_result3 == $pie_register_base->pie_post_array['piereg_math_captcha_forgot_pass_widget'])){
+						if( $pie_register_base->piereg_math_captcha_check( $piereg_cookie_array, $pie_register_base->pie_post_array['piereg_math_captcha_forgot_pass_widget'] ) ){
 						}
 						else{
 							$error[] = $invalidcaptchaerror;

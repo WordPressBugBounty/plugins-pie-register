@@ -72,7 +72,7 @@ $form_on_free	= get_option("piereg_form_free_id");
             <?php 
             $preview_url = add_query_arg(array('pr_preview'=>1,'form_id'=>$option['Id'],'prFormId'=>$option['Id']), get_permalink($piereg['alternate_register']));
             ?>
-            <span class="edit"><a onclick="javascript:('Are you sure you want to delete this form?','<?php echo esc_js(wp_nonce_url('admin.php?page=pie-register&prfrmid=' . absint($option['Id']) . '&action=delete', 'piereg_form_delete_nonce')); ?>');" title="Delete this form">Delete</a> | </span>
+            <span class="edit"><a onclick="javascript:confrm_box('Are you sure you want to delete this form?','<?php echo esc_js(wp_nonce_url('admin.php?page=pie-register&prfrmid=' . absint($option['Id']) . '&action=delete', 'piereg_form_delete_nonce')); ?>');" title="Delete this form">Delete</a> | </span>
             <span class="edit"><a class="underlinenone" href="<?php echo esc_url($preview_url); ?>" target="_blank" title="Preview this form">Preview</a> </span>
           </div>
         </td>

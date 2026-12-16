@@ -3,9 +3,9 @@
 Contributors: pieregister, genetech, genetechproducts
 Tags: login form, user profile, User Registration, registration form, membership form
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 4.0.0.1
+Stable tag: 4.0.0.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -260,6 +260,24 @@ To make your forms more interactive, you can simply add custom CSS in the styles
 Remove the password field from your forms and send an automated email on registrations by adding the auto-generated password in the email body using the replacement key.
 
 == CHANGELOG ==
+
+### 4.0.0.2
+
+*Released Date 16th December 2026*
+
+* New: Two-step verification (two-factor authentication) for logins, under Settings > Security > Two-Factor. Users can sign in with a code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy and similar) or a code sent by e-mail, and get one-time backup codes for when they lose their phone.
+* New: Two-step verification - Require it for selected user roles, with a number of grace logins before setup is forced.
+* New: Two-step verification - "Do not ask again on this device" for a set number of days, and an option to allow or block application passwords for accounts that use it.
+* New: Two-step verification - Works on the Pie Register login form, widget and shortcode and on wp-login.php, administrators included. Users set it up on their profile page, in wp-admin > Profile, or with the [pie_register_2fa] shortcode; administrators can reset it for a user from that user's profile.
+* Security: PayPal payment notifications (IPN) now activate an account only for a completed payment, checked against the site's own sandbox or live setting, and only once per PayPal transaction. A test (sandbox) notification can no longer activate an account on a live site.
+* Security: Accounts that are not active yet (e-mail not verified, awaiting approval or payment) can no longer sign in through XML-RPC or other plugins' login forms. Previously this was only checked on wp-login.php and the Pie Register login form.
+* Security: The mobile app login no longer lets an account sign in when two-step verification is required for its role and its grace logins are used up. It must set up two-step verification on the website first, as it would when signing in there.
+* Security: The Math Captcha answer can no longer be read from the browser cookie; it is now signed with the site's secret key.
+* Fix: Two-step verification accepted a correct code with extra letters or digits added (for example 123456ab). The code must now be exactly 6 digits, and the code box accepts at most 6 digits.
+* Fix: Entering a two-step code that was already used now shows "That code was already used" and asks for the next code from the app.
+* Improved: The two-step verification form submits automatically once all 6 digits are entered, and the "Do not ask again" option is shown above the code box.
+* Fix: Images, such as a logo, added to e-mail notification templates showed as broken after saving the template.
+* New: Developer filter `piereg_paypal_receiver_email`. Return the site's PayPal e-mail address to also require that every PayPal payment was sent to that account.
 
 ### 4.0.0.1
 

@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
             </h3>
           </div><!-- cols-3 -->
           <div class="cols-3">
-            <textarea id="piereg_codepass" name="piereg_codepass"><?php echo (isset($this->pie_post_array['piereg_codepass'])?esc_textarea($this->pie_post_array['piereg_codepass']):''); ?></textarea>
+            <textarea id="piereg_codepass" name="piereg_codepass"><?php echo (isset($this->pie_post_array['piereg_codepass'])?esc_textarea(wp_unslash($this->pie_post_array['piereg_codepass'])):''); ?></textarea>
              <span style="text-align:left;" class="note pie_usage_note">
             <?php esc_html_e("Enter one invitation code per line. Special characters are not allowed.","pie-register");?>
             </span>
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
             </h3>
           </div><!-- cols-3 -->
           <div class="cols-3">
-            <textarea style="float:left;" type="text" id="invitation_code_description" name="invitation_code_description"><?php echo (isset($this->pie_post_array['invitation_code_description'])?esc_textarea($this->pie_post_array['invitation_code_description']):''); ?></textarea>
+            <textarea style="float:left;" type="text" id="invitation_code_description" name="invitation_code_description"><?php echo (isset($this->pie_post_array['invitation_code_description'])?esc_textarea(wp_unslash($this->pie_post_array['invitation_code_description'])):''); ?></textarea>
             <span style="text-align:left;" class="note pie_invitation_code_description_note">
             <?php esc_html_e("Enter a short description.","pie-register");?>
             </span>
