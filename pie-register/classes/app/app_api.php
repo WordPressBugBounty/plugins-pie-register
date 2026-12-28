@@ -143,6 +143,12 @@ class Pie_api extends PieReg_Base {
         return new WP_Error( 'piereg_rest_forbidden', __( 'Authentication Error', 'pie-register' ), array( 'status' => 403 ) );
       }
 
+      // Accounts that use two-step verification, or must set it up, cannot use a key from a password login
+      global $piereg_two_factor;
+      if ( is_object( $piereg_two_factor ) && method_exists( $piereg_two_factor, 'api_key_allowed' ) && ! $piereg_two_factor->api_key_allowed( (int) $owners[0]->user_id ) ) {
+        return new WP_Error( 'piereg_rest_forbidden', __( 'Authentication Error', 'pie-register' ), array( 'status' => 403 ) );
+      }
+
       return true;
     }
 

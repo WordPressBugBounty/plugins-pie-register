@@ -141,6 +141,8 @@ foreach ( $palette as $g ) {
 		$d['id']   = 'NBID';
 		$d['type'] = in_array( $type, $as_default, true ) ? 'default' : $type;
 		if ( in_array( $type, $as_default, true ) ) { $d['field_name'] = $type; } // as the classic builder did
+		// Every payment method that is set up starts ticked, as in the classic builder; with none, the form registers members without payment
+		if ( 'pricing' === $type && $this->payment_gateways_list() ) { $d['allow_payment_gateways'] = array_keys( $this->payment_gateways_list() ); }
 		$defaults[ $type ] = $d;
 	}
 }

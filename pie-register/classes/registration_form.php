@@ -616,8 +616,9 @@ class Registration_form extends PieReg_Base
 						}
 						// Save the code as it is stored, so a code typed in other letter case still matches it in exports and reports
 						$invite_code = $this->pie_post_array['invitation'];
+						$codetable = $this->codeTable();
 						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- custom plugin table, no WP API; table name from codeTable() ($wpdb->prefix), code value bound with prepare()
-						$stored_code = $wpdb->get_var( $wpdb->prepare("SELECT `name` FROM ".$this->codeTable()." WHERE `name`=%s LIMIT 1", htmlentities($invite_code)) );
+						$stored_code = $wpdb->get_var( $wpdb->prepare("SELECT `name` FROM $codetable WHERE `name`=%s LIMIT 1", htmlentities($invite_code)) );
 						if( !empty($stored_code) ){
 							$invite_code = html_entity_decode($stored_code);
 						}

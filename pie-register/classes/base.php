@@ -315,6 +315,9 @@ if( !class_exists('PieReg_Base') ){
 			$update["paypal_butt_id"] = (isset($current["paypal_butt_id"]) && !empty($current["paypal_butt_id"]))?$current["paypal_butt_id"]:"";
 			$update["paypal_pdt"]     = (isset($current["paypal_pdt"]) && $current["paypal_pdt"])?$current["paypal_pdt"]:"";
 			$update["paypal_sandbox"] = (isset($current["paypal_sandbox"]) && $current["paypal_sandbox"])?$current["paypal_sandbox"]:"";
+			$update["paypal_receiver_email"] = (isset($current["paypal_receiver_email"]) && $current["paypal_receiver_email"])?$current["paypal_receiver_email"]:"";
+			$update["paypal_button_price"] = (isset($current["paypal_button_price"]) && $current["paypal_button_price"])?$current["paypal_button_price"]:"";
+			$update["paypal_currency"] = (isset($current["paypal_currency"]) && $current["paypal_currency"])?$current["paypal_currency"]:((isset($current["currency"]) && $current["currency"])?$current["currency"]:"USD");
 			$update["payment_success_msg"] 	= (isset($current["payment_success_msg"]) && $current["payment_success_msg"])?$current["payment_success_msg"]:__("Payment was successful.","pie-register");
 			$update["payment_faild_msg"] 	= (isset($current["payment_faild_msg"]) && $current["payment_faild_msg"])?$current["payment_faild_msg"]:__("Payment failed.","pie-register");
 			$update["payment_renew_msg"] 	= (isset($current["payment_renew_msg"]) && $current["payment_renew_msg"])?$current["payment_renew_msg"]:__("Account needs to be activated.","pie-register");
@@ -1457,14 +1460,15 @@ if( !class_exists('PieReg_Base') ){
 			//Only for PayPal
 			if( isset($payment_gateways_list['PaypalStandard']) )
 			{
-				$structure['pricing'] .= '<div class="advance_fields"><label for="hosted_btn_id_%d%">'.__("Hosted Button ID (for PayPal)","pie-register").'</label><input type="text" name="field[%d%][hosted_btn_id]" id="hosted_btn_id_%d%" class="input_fields"><a class="info" href="javascript:;">'.__("This Hosted Button ID will override the global Hosted Button ID. Make sure that the global Hosted Button ID is set. Navigate to payment gateways to configure the Hosted Button ID.","pie-register").'</a></div>';
+				$structure['pricing'] .= '<div class="advance_fields"><label for="hosted_btn_id_%d%">'.__("PayPal Hosted Button ID for this form (optional)","pie-register").'</label><input type="text" name="field[%d%][hosted_btn_id]" id="hosted_btn_id_%d%" class="input_fields"><a class="info" href="javascript:;">'.__("Optional. Only for a PayPal Hosted Button made for this form. It is used instead of the Hosted Button ID under Payment Gateways > PayPal Standard.","pie-register").'</a></div>';
+				$structure['pricing'] .= '<div class="advance_fields"><label for="paypal_price_%d%">'.__("PayPal price for this form (optional)","pie-register").'</label><input type="text" name="field[%d%][paypal_price]" id="paypal_price_%d%" class="input_fields" inputmode="decimal"><a class="info" href="javascript:;">'.__("The price members of this form pay, in the currency under Payment Gateways > PayPal Standard. Leave empty to use the price set there. When this form has its own Hosted Button ID, enter that button's price here. If only the Hosted Button ID under Payment Gateways is used, this price is ignored.","pie-register").'</a></div>';
 			}
 
 			// if stripe activate and enable
 			
 			if($this->checkAddonActivated('Stripe') == true || $this->checkAddonActivated('AuthNet') == true || $this->checkAddonActivated('Stripe_Recurring') == true )
 			{
-				$structure['pricing'] .= '<div class="advance_fields stripe_price"><label for="payment_charge_%d%">'.__("Price (not for PayPal)","pie-register").'</label><input type="text" name="field[%d%][payment_charge]" id="payment_charge_%d%" class="input_fields"></div>';
+				$structure['pricing'] .= '<div class="advance_fields stripe_price"><label for="payment_charge_%d%">'.__("Stripe / Authorize.Net price","pie-register").'</label><input type="text" name="field[%d%][payment_charge]" id="payment_charge_%d%" class="input_fields"></div>';
 			}
 			if( (isset($payment_gateways_list['stripe']) && $this->checkAddonActivated('Stripe') == true ) || (isset($payment_gateways_list['stripe']) && $this->checkAddonActivated('Stripe_Recurring') == true ) )
 			{
@@ -1491,7 +1495,7 @@ if( !class_exists('PieReg_Base') ){
 				$payment_gateways_name_list["stripe"] = "Stripe";
 			}
 			/*For Paypal (Standard)*/
-			if( (isset($pie_reg['enable_paypal'],$pie_reg['paypal_butt_id']) && $pie_reg['enable_paypal'] == 1 and trim($pie_reg['paypal_butt_id']) != "") ){
+			if( $this->piereg_paypal_ready( $pie_reg ) ){
 				$payment_gateways_name_list["PaypalStandard"] = "Paypal";
 			}
 			return $payment_gateways_name_list;
@@ -1727,26 +1731,14 @@ if( !class_exists('PieReg_Base') ){
 			$pending_payment_url = "";
 			$register_type = get_user_meta($user->ID, 'register_type', true);
 			if($register_type == "payment_verify"){
-				$hash = wp_generate_password(32, false);
-				update_user_meta( $user->ID, 'hash', $hash );
-
-				$user_registered_form_id = get_user_meta($user->ID, "user_registered_form_id" , true);
-
-				$piereg_form_data = $this->getCurrentFields($user_registered_form_id);
-	
-				foreach ( $piereg_form_data as $key => $val)
-				{
-					if ( isset( $val['type'] ) && ( $val['type'] == 'pricing') )
-					{
-						$hosted_btn_id = isset($val['hosted_btn_id']) && !empty($val['hosted_btn_id']) ? $val['hosted_btn_id'] : $option['paypal_butt_id'];
-					}
+				// Keep the user's payment key: a new one here would break the PayPal checkout that is already open, and its payment would be ignored
+				if( empty( $hash ) ){
+					$hash = wp_generate_password(32, false);
+					update_user_meta( $user->ID, 'hash', $hash );
 				}
-
-				if($option['paypal_sandbox'] == "yes")
-					$pending_payment_url = PIE_SSL_SAND_URL."?cmd=_s-xclick&hosted_button_id=".$hosted_btn_id."&custom=".$hash."|".$user->ID."&bn=Genetech_SI_Custom";
-				else
-					$pending_payment_url = PIE_SSL_P_URL."?cmd=_s-xclick&hosted_button_id=".$hosted_btn_id."&custom=".$hash."|".$user->ID."&bn=Genetech_SI_Custom";
-				$pending_payment_url = '<a href="'.esc_url($pending_payment_url).'">'.esc_html($pending_payment_url).'</a>';
+				$pending_payment_url = $this->piereg_paypal_checkout_url( $user->ID, $hash, $option );
+				if( '' !== $pending_payment_url )
+					$pending_payment_url = '<a href="'.esc_url($pending_payment_url).'">'.esc_html($pending_payment_url).'</a>';
 			}
 			// Verification Rejection Reason
 			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- only set by the unverified-users bulk action, whose nonce and piereg_manage_cap are verified in pie-register.php before the rejection email is built
@@ -2009,7 +2001,7 @@ if( !class_exists('PieReg_Base') ){
 				/*For Stripe Recurring*/
 				(isset($pie_reg['enable_stripe']) && $pie_reg['enable_stripe'] == 1 && $this->checkAddonActivated('Stripe_Recurring') == true ) or 				
 				/*For Paypal (Standard)*/
-				(isset($pie_reg['enable_paypal'],$pie_reg['paypal_butt_id']) && $pie_reg['enable_paypal'] == 1 and trim($pie_reg['paypal_butt_id']) != "")
+				$this->piereg_paypal_ready( $pie_reg )
 			  )
 			{
 				return "true";
@@ -2100,6 +2092,9 @@ if( !class_exists('PieReg_Base') ){
 			$update["paypal_butt_id"] = "";
 			$update["paypal_pdt"]     = "";
 			$update["paypal_sandbox"] = "";
+			$update["paypal_receiver_email"] = "";
+			$update["paypal_button_price"] = "";
+			$update["paypal_currency"] = "USD";
 			$update["payment_success_msg"] 			= __("Payment was successful.","pie-register");
 			$update["payment_faild_msg"] 			= __("Payment failed.","pie-register");
 			$update["payment_renew_msg"] 			= __("Account needs to be activated.","pie-register");
@@ -2301,6 +2296,9 @@ if( !class_exists('PieReg_Base') ){
 			global $PR_GLOBAL_OPTIONS;
 			$options = $PR_GLOBAL_OPTIONS;
 			$pie_registration_url = get_permalink($options['alternate_register']);
+			if( ! $pie_registration_url && doing_filter('register_url') ){
+				return $url; // Same for the Registration page
+			}
 			return ($pie_registration_url)? $pie_registration_url : wp_registration_url();
 		}
 		static function static_pie_registration_url($url=false)
@@ -2364,6 +2362,9 @@ if( !class_exists('PieReg_Base') ){
 			global $PR_GLOBAL_OPTIONS;
 			$options = $PR_GLOBAL_OPTIONS;
 			$pie_lostpass_url = get_permalink($options['alternate_forgotpass']);
+			if( ! $pie_lostpass_url && doing_filter('lostpassword_url') ){
+				return $url; // The Forgot Password page no longer exists: keep WordPress's own link, calling wp_lostpassword_url() here would loop
+			}
 			return ($pie_lostpass_url)? $pie_lostpass_url : wp_lostpassword_url();
 		}
 		static function static_pie_lostpassword_url($url=false)
@@ -3007,10 +3008,156 @@ if( !class_exists('PieReg_Base') ){
 			return $wp_filesystem->get_contents($file_dir);
 		}
 		/*
-			PayPal IPN helpers. The plugin only knows whether the site is in sandbox or live mode, so an IPN
-			must match that mode, must be a completed payment and must carry a transaction id no other
-			account has used. Sites can also name the PayPal account that must receive the money.
+			PayPal IPN helpers. PayPal confirms any genuine payment, including one sent to another account or for
+			a smaller amount, so a verified IPN activates an account only when it matches the site's sandbox/live
+			mode, is completed, carries an unused transaction id, was sent to the site's PayPal account and paid
+			at least what the account owes, in the site's currency.
 		*/
+		/* The site's PayPal account (e-mail or merchant ID) from Payment Gateways > PayPal; '' when not set */
+		function piereg_paypal_receiver( $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			$receiver = isset( $option['paypal_receiver_email'] ) ? trim( (string) $option['paypal_receiver_email'] ) : '';
+			return trim( (string) apply_filters( 'piereg_paypal_receiver_email', $receiver ) );
+		}
+		/* Currencies PayPal Standard accepts */
+		function piereg_paypal_currencies(){
+			return array( 'AUD', 'BRL', 'CAD', 'CNY', 'CZK', 'DKK', 'EUR', 'HKD', 'HUF', 'ILS', 'JPY', 'MYR', 'MXN', 'TWD', 'NZD', 'NOK', 'PHP', 'PLN', 'GBP', 'SGD', 'SEK', 'CHF', 'THB', 'USD' );
+		}
+		/* Currency of the PayPal button(s), from Payment Gateways > PayPal, upper case */
+		function piereg_paypal_currency( $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			if( isset( $option['paypal_currency'] ) && '' !== trim( (string) $option['paypal_currency'] ) ){
+				$currency = $option['paypal_currency'];
+			}else{
+				$currency = ( isset( $option['currency'] ) && '' !== trim( (string) $option['currency'] ) ) ? $option['currency'] : 'USD';
+			}
+			return strtoupper( trim( (string) apply_filters( 'piereg_paypal_expected_currency', $currency ) ) );
+		}
+		/*
+			Amount the account must pay through PayPal. PayPal hosted buttons keep their price in the PayPal account,
+			so the site owner enters it in Pie Register too:
+			1. a pricing plan of the user's form (starting price, or the "then" price once the starting period is over);
+			2. otherwise, when the user's form has its own Hosted Button ID, that pricing field's "PayPal price for this form";
+			3. otherwise, when no Hosted Button is used at all, that field's "PayPal price for this form" if it is set;
+			4. otherwise the price under Payment Gateways > PayPal.
+			Returns 0 when the price is not known, and the payment is then not accepted.
+		*/
+		function piereg_paypal_expected_amount( $user_id, $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			$user_id	= (int) $user_id;
+			$form_id	= (int) get_user_meta( $user_id, 'user_registered_form_id', true );
+			$plan_key	= (int) get_user_meta( $user_id, 'piereg_pricing_key_number', true );
+			$all_plans	= get_option( 'piereg_form_pricing_fields' );
+			$plans		= ( is_array( $all_plans ) && isset( $all_plans[ 'form_id_' . $form_id ] ) && is_array( $all_plans[ 'form_id_' . $form_id ] ) ) ? $all_plans[ 'form_id_' . $form_id ] : array();
+			$amount		= 0.0;
+
+			if( get_user_meta( $user_id, 'use_starting_period', true ) && isset( $plans['then_price'][ $plan_key ] ) && is_numeric( $plans['then_price'][ $plan_key ] ) ){
+				$amount = (float) $plans['then_price'][ $plan_key ];
+			}elseif( isset( $plans['starting_price'][ $plan_key ] ) && is_numeric( $plans['starting_price'][ $plan_key ] ) ){
+				$amount = (float) $plans['starting_price'][ $plan_key ];
+			}else{
+				$form_button = false;
+				$form_price = 0.0;
+				$fields = ( $form_id > 0 ) ? $this->getCurrentFields( $form_id ) : array();
+				foreach( (array) $fields as $field ){
+					if( isset( $field['type'] ) && 'pricing' === $field['type'] ){
+						$form_price = ( isset( $field['paypal_price'] ) && is_numeric( $field['paypal_price'] ) ) ? (float) $field['paypal_price'] : 0.0;
+						if( ! empty( $field['hosted_btn_id'] ) ){
+							$form_button = true;
+							$amount = $form_price;
+						}
+					}
+				}
+				// Without any Hosted Button the form's own price is what PayPal is asked to charge. With the global button it is not: that button has one price
+				$no_button = ( ! $form_button && ( ! isset( $option['paypal_butt_id'] ) || '' === trim( (string) $option['paypal_butt_id'] ) ) );
+				if( $no_button && $form_price > 0 ){
+					$amount = $form_price;
+				}elseif( ! $form_button && isset( $option['paypal_button_price'] ) && is_numeric( $option['paypal_button_price'] ) ){
+					$amount = (float) $option['paypal_button_price'];
+				}
+			}
+			return (float) apply_filters( 'piereg_paypal_expected_amount', round( $amount, 2 ), $user_id );
+		}
+		/* True when PayPal Standard is on but the receiver or price that PayPal payments are checked against is missing */
+		function piereg_paypal_setup_incomplete( $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			if( empty( $option['enable_paypal'] ) ){
+				return false;
+			}
+			$price = isset( $option['paypal_button_price'] ) ? $option['paypal_button_price'] : '';
+			return ( '' === $this->piereg_paypal_receiver( $option ) || ! is_numeric( $price ) || (float) $price <= 0 );
+		}
+		/* True when PayPal Standard can take payments: it is on, and has a Hosted Button ID or an account and price to charge without one */
+		function piereg_paypal_ready( $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			if( ! isset( $option['enable_paypal'] ) || 1 !== (int) $option['enable_paypal'] ){
+				return false;
+			}
+			if( isset( $option['paypal_butt_id'] ) && '' !== trim( (string) $option['paypal_butt_id'] ) ){
+				return true;
+			}
+			return ! $this->piereg_paypal_setup_incomplete( $option );
+		}
+		/*
+			The PayPal checkout address for a user. With a Hosted Button ID (the form's own, or the one under Payment Gateways)
+			PayPal shows that button's price. Without one, the account, price and currency from the settings are sent instead.
+			A buyer can edit this address, so it is never trusted: piereg_ipn_payment_problem() checks what was really paid.
+			Returns '' when there is nothing to charge.
+		*/
+		function piereg_paypal_checkout_url( $user_id, $hash, $option = array() ){
+			if( empty( $option ) || ! is_array( $option ) ){
+				$option = get_option( OPTION_PIE_REGISTER );
+			}
+			$user_id	= (int) $user_id;
+			$button_id	= isset( $option['paypal_butt_id'] ) ? trim( (string) $option['paypal_butt_id'] ) : '';
+			$item_name	= '';
+			foreach( (array) $this->getCurrentFields( (int) get_user_meta( $user_id, 'user_registered_form_id', true ) ) as $field ){
+				if( isset( $field['type'] ) && 'pricing' === $field['type'] ){
+					$button_id	= ! empty( $field['hosted_btn_id'] ) ? trim( (string) $field['hosted_btn_id'] ) : $button_id;
+					$item_name	= ! empty( $field['label'] ) ? (string) $field['label'] : '';
+				}
+			}
+			$home = trailingslashit( get_bloginfo( 'url' ) );
+			$args = array();
+			if( '' !== $button_id ){
+				$args['cmd']				= '_s-xclick';
+				$args['hosted_button_id']	= $button_id;
+			}else{
+				$receiver	= $this->piereg_paypal_receiver( $option );
+				$amount		= $this->piereg_paypal_expected_amount( $user_id, $option );
+				$currency	= $this->piereg_paypal_currency( $option );
+				if( '' === $receiver || $amount <= 0 ){
+					return '';
+				}
+				$site_name = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+				$args['cmd']			= '_xclick';
+				$args['business']		= $receiver;
+				$args['item_name']		= wp_html_excerpt( trim( $site_name . ' - ' . ( '' !== $item_name ? $item_name : __( 'Membership', 'pie-register' ) ), ' -' ), 120 );
+				// PayPal takes no decimals in these currencies
+				$args['amount']			= in_array( $currency, array( 'HUF', 'JPY', 'TWD' ), true ) ? (string) (int) ceil( $amount ) : number_format( $amount, 2, '.', '' );
+				$args['currency_code']	= $currency;
+				$args['no_shipping']	= '1';
+				$args['no_note']		= '1';
+				$args['charset']		= 'utf-8';
+				$args['rm']				= '1';
+				$args['return']			= $home . '?action=payment_success';
+			}
+			$args['custom']			= $hash . '__' . $user_id;
+			$args['bn']				= 'Genetech_SI_Custom';
+			$args['cancel_return']	= $home . '?action=payment_cancel&paypal=' . base64_encode( $user_id ) . '&pr_key=' . $hash;
+			$args['notify_url']		= $home . '?action=ipn_success&paypal=' . base64_encode( $hash . '|' . $user_id );
+			return ( $this->piereg_paypal_is_sandbox( $option ) ? PIE_SSL_SAND_URL : PIE_SSL_P_URL ) . '?' . http_build_query( $args, '', '&' );
+		}
 		function piereg_paypal_is_sandbox( $option = array() ){
 			if( empty( $option ) || ! is_array( $option ) ){
 				$option = get_option( OPTION_PIE_REGISTER );
@@ -3041,12 +3188,41 @@ if( !class_exists('PieReg_Base') ){
 					return 'txn_id already used by another account';
 				}
 			}
-			$receiver = (string) apply_filters( 'piereg_paypal_receiver_email', '' );
-			if( '' !== $receiver ){
-				$got = array( strtolower( trim( (string) ( isset( $ipn['receiver_email'] ) ? $ipn['receiver_email'] : '' ) ) ), strtolower( trim( (string) ( isset( $ipn['business'] ) ? $ipn['business'] : '' ) ) ) );
-				if( ! in_array( strtolower( trim( $receiver ) ), $got, true ) ){
-					return 'payment was not sent to the site PayPal account';
+			// Who was paid: the site's PayPal e-mail (receiver_email or business) or merchant ID (receiver_id)
+			$receiver = strtolower( $this->piereg_paypal_receiver( $option ) );
+			if( '' === $receiver ){
+				return 'the PayPal account e-mail is not set under Payment Gateways > PayPal, so the receiver cannot be checked';
+			}
+			$got = array();
+			foreach( array( 'receiver_email', 'business', 'receiver_id' ) as $field ){
+				if( isset( $ipn[ $field ] ) && '' !== trim( (string) $ipn[ $field ] ) ){
+					$got[] = strtolower( trim( (string) $ipn[ $field ] ) );
 				}
+			}
+			if( ! in_array( $receiver, $got, true ) ){
+				return 'payment was not sent to the site PayPal account';
+			}
+			// Which currency
+			$currency = isset( $ipn['mc_currency'] ) ? strtoupper( trim( (string) $ipn['mc_currency'] ) ) : '';
+			if( '' === $currency ){
+				return 'missing mc_currency';
+			}
+			$expected_currency = $this->piereg_paypal_currency( $option );
+			if( $currency !== $expected_currency ){
+				return 'payment currency ' . $currency . ' is not the site currency ' . $expected_currency;
+			}
+			// How much
+			$gross = isset( $ipn['mc_gross'] ) ? trim( (string) $ipn['mc_gross'] ) : '';
+			if( '' === $gross || ! is_numeric( $gross ) ){
+				return 'missing mc_gross';
+			}
+			$expected_amount = $this->piereg_paypal_expected_amount( $user_id, $option );
+			if( $expected_amount <= 0 ){
+				return 'the amount this account owes is not known, so the payment cannot be checked';
+			}
+			// Compare in cents so 9.99 and "9.990" match
+			if( (int) round( (float) $gross * 100 ) < (int) round( $expected_amount * 100 ) ){
+				return 'payment of ' . $gross . ' ' . $currency . ' is less than the ' . number_format( $expected_amount, 2, '.', '' ) . ' ' . $expected_currency . ' this account owes';
 			}
 			return '';
 		}
@@ -3245,6 +3421,9 @@ if( !class_exists('PieReg_Base') ){
 
 							case 'piereg_paypal_butt_id':
 							case 'piereg_paypal_sandbox':
+							case 'piereg_paypal_receiver_email':
+							case 'piereg_paypal_button_price':
+							case 'piereg_paypal_currency':
 								$post[$key] = $this->sanitize_validate_as('text',$value);
 								break;
 							

@@ -3,7 +3,7 @@
 Plugin Name: Pie Register - Basic
 Plugin URI: https://pieregister.com/
 Description: Create custom user registration forms, drag & drop form builder, send invitation codes, add conditional logic, 2-step authentication, assign user roles, accept payments and more!
-Version: 4.0.0.2
+Version: 4.0.0.3
 Author: Pie Register
 Author URI: https://pieregister.com/
 Text Domain: pie-register
@@ -265,6 +265,8 @@ if (!class_exists('PieRegister')) {
 
 			# // Enable Registration Notice - "Anyone Can Register"
 			add_action('admin_notices', array($this, 'pie_enable_registration_msg'), 1);
+			// PayPal Standard is on, but payments cannot be checked: no receiver account or price
+			add_action('admin_notices', array($this, 'pie_paypal_setup_incomplete_msg'), 1);
 
 			if (is_plugin_active('woocommerce/woocommerce.php') && !is_plugin_active('pie-register-woocommerce/pie-register-woocommerce.php')) {
 				add_action('admin_notices', array($this, 'pie_promo_notice_for_wc_user'), 1);
@@ -666,6 +668,9 @@ if (!class_exists('PieRegister')) {
 			// ver - 3.6.3
 			add_shortcode('pie_user_profile_pic',  array($this, 'piereg_user_profile_pic'));
 			add_action("the_post", array($this, "piereg_template_restrict"));
+			// The post's own restriction also applies where the page-view check above does not run: REST API, feeds, search, archives
+			add_filter("the_content", array($this, "piereg_redact_restricted_content"), 999);
+			add_filter("get_the_excerpt", array($this, "piereg_redact_restricted_excerpt"), 999, 2);
 			//Add Post Meta Box
 			add_action('add_meta_boxes', array($this, 'piereg_add_meta_box'));
 			//Save Post Meta Box
@@ -694,6 +699,9 @@ if (!class_exists('PieRegister')) {
 			//add_filter("Add_payment_option_PaypalStandard", array($this,'Add_payment_option_PaypalStandard'),10,1);
 			add_filter("Add_payment_option", array($this, "Add_payment_option"), 10, 3);
 			add_filter("get_payment_gateway_content", array($this, "get_paypalstandard"), 10, 3);
+			// Before the Stripe and Authorize.Net add-ons (priority 10) charge the card
+			add_action("check_payment_method_stripe", array($this, "piereg_use_saved_payment_charge"), 1);
+			add_action("check_payment_method_authorizeNet", array($this, "piereg_use_saved_payment_charge"), 1);
 
 			add_filter('allow_password_reset', array($this, 'checkUserAllowedPassReset'), 20, 2);
 			if (isset($piereg_global_options['block_wp_login']) && $piereg_global_options['block_wp_login']) {
@@ -1775,6 +1783,59 @@ if (!class_exists('PieRegister')) {
 		/*
 			*	Restrict Post/Page Content
 		*/
+		/*
+			* True when the post's own Pie Register visibility hides it from the current visitor. The same rule as the page view
+			* (piereg_template_restrict / get_post_visibility); people who can edit the post always see it.
+		*/
+		function piereg_post_is_restricted($post_id)
+		{
+			$post_id = (int) $post_id;
+			if ($post_id <= 0 || current_user_can('edit_post', $post_id)) {
+				return false;
+			}
+			$option = get_post_meta($post_id, '_piereg_post_restriction', true);
+			if (!is_array($option) || !isset($option['piereg_post_visibility'])) {
+				return false;
+			}
+			$values = array_values(array_filter(array_map('strval', (array) $option['piereg_post_visibility']), 'strlen'));
+			if (empty($values) || in_array('default', $values, true)) {
+				return false;
+			}
+			foreach ($values as $val) {
+				if (!$this->get_post_visibility($val)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		function piereg_restricted_message($post_id)
+		{
+			$option  = get_post_meta((int) $post_id, '_piereg_post_restriction', true);
+			$message = (is_array($option) && !empty($option['piereg_block_content'])) ? $option['piereg_block_content'] : __('This content is restricted.', 'pie-register');
+			return (string) apply_filters('piereg_restricted_content_message', $message, (int) $post_id);
+		}
+		function piereg_redact_restricted_content($content)
+		{
+			if (is_admin() && !wp_doing_ajax()) {
+				return $content;
+			}
+			$post = get_post();
+			if (!$post || !$this->piereg_post_is_restricted($post->ID)) {
+				return $content;
+			}
+			return '<p>' . nl2br(esc_html($this->piereg_restricted_message($post->ID))) . '</p>';
+		}
+		function piereg_redact_restricted_excerpt($excerpt, $post = null)
+		{
+			if (is_admin() && !wp_doing_ajax()) {
+				return $excerpt;
+			}
+			$post = get_post($post);
+			if (!$post || !$this->piereg_post_is_restricted($post->ID)) {
+				return $excerpt;
+			}
+			return esc_html($this->piereg_restricted_message($post->ID));
+		}
 		function restrict_content_post($content)
 		{
 			if ($this->post_block_content != "")
@@ -1929,6 +1990,30 @@ if (!class_exists('PieRegister')) {
 			}
 
 			update_option('pie_license_expire_msg', true);
+		}
+
+		public function pie_paypal_setup_incomplete_msg()
+		{
+			if ( ! current_user_can( 'piereg_manage_cap' ) || ! $this->piereg_paypal_setup_incomplete() ) {
+				return;
+			}
+			$paypal_settings_page = admin_url( 'admin.php?page=pie-gateway-settings#piereg_paypal_payment_gateway' );
+			?>
+				<div class="notice notice-warning">
+					<p>
+						<strong><?php esc_html_e( 'Pie Register: PayPal Standard is on, but its setup is not complete.', 'pie-register' ); ?></strong>
+						<?php esc_html_e( 'Enter your PayPal account e-mail, the membership price and the currency under', 'pie-register' ); ?>
+						<a href="<?php echo esc_url( $paypal_settings_page ); ?>"><?php esc_html_e( 'Payment Gateways > PayPal Standard', 'pie-register' ); ?></a>.
+						<?php
+						if ( $this->piereg_paypal_ready() ) {
+							esc_html_e( 'Until then, members who pay with PayPal stay inactive and have to be activated by hand.', 'pie-register' );
+						} else {
+							esc_html_e( 'Until then, PayPal is not offered on your forms, and a form that has no other payment method registers members without payment.', 'pie-register' );
+						}
+						?>
+					</p>
+				</div>
+			<?php
 		}
 
 		public function pie_enable_registration_msg()
@@ -2858,6 +2943,10 @@ if (!class_exists('PieRegister')) {
 		function checkLogin()
 		{
 			global $wpdb, $errors, $wp_session;
+			// Not on xmlrpc.php: application passwords are accepted there, and this form login would turn one into a browser session
+			if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+				return;
+			}
 			$errors = new WP_Error();
 			$option = get_option(OPTION_PIE_REGISTER);
 
@@ -4065,7 +4154,7 @@ if (!class_exists('PieRegister')) {
 						$this->pie_post_array['error'] = esc_html__("Please select a payment method", "pie-register");
 					}
 				} else if (
-					$isPayPalStandard == true && (!(empty($option['paypal_butt_id'])) && $option['enable_paypal'] == 1)
+					$isPayPalStandard == true && $this->piereg_paypal_ready($option)
 					/*&&
                                         (	$option['enable_authorize_net'] != 1 &&
                                         	$option['enable_2checkout'] 	!= 1 &&
@@ -4445,34 +4534,19 @@ if (!class_exists('PieRegister')) {
 			}
 
 			update_user_meta($user_id, 'register_type', "payment_verify");
-			$paypal_url = "https://www.paypal.com/cgi-bin/webscr";
-			if ($option['paypal_sandbox'] == "no") {
-				$paypal_url = "https://www.paypal.com/cgi-bin/webscr";
-			} else {
-				$paypal_url = "https://sandbox.paypal.com/cgi-bin/webscr";
+			$paypal_url = $this->piereg_paypal_checkout_url($user_id, $hash, $option);
+			if ('' === $paypal_url) {
+				// No Hosted Button and no account or price to charge: the account stays inactive
+				$this->pie_post_array['error'] = esc_html__("PayPal payments are not available at the moment. Please contact the site administrator.", "pie-register");
+				$this->pie_post_array['payment_failed'] = 1;
+				return;
 			}
-
-			$user_registered_form_id = get_user_meta($user_id, "user_registered_form_id", true);
-
-			$piereg_form_data = $this->getCurrentFields($user_registered_form_id);
-
-			foreach ($piereg_form_data as $key => $val) {
-				if (isset($val['type']) && ($val['type'] == 'pricing')) {
-					$hosted_btn_id = isset($val['hosted_btn_id']) && !empty($val['hosted_btn_id']) ? $val['hosted_btn_id'] : $option['paypal_butt_id'];
-				}
-			}
-
-			$nvpStr = 	"?cmd=_s-xclick&hosted_button_id=" . trim($hosted_btn_id) .
-				"&custom=" . $hash . '__' . $user_id .
-				"&bn=Genetech_SI_Custom" .
-				"&cancel_return=" . urlencode(trailingslashit(get_bloginfo("url")) . '?action=payment_cancel&paypal=' . base64_encode($user_id) . '&pr_key=' . $hash) .
-				"&notify_url=" . urlencode(trailingslashit(get_bloginfo("url")) . '?action=ipn_success&paypal=' . base64_encode($hash . '|' . $user_id));
 
 			// Checkout happens on PayPal, so allow only PayPal's hosts for this redirect
 			add_filter('allowed_redirect_hosts', function ($hosts) {
 				return array_merge($hosts, array('www.paypal.com', 'www.sandbox.paypal.com', 'sandbox.paypal.com'));
 			});
-			wp_safe_redirect(esc_url_raw($paypal_url . $nvpStr));
+			wp_safe_redirect(esc_url_raw($paypal_url));
 			exit;
 			// phpcs:enable WordPress.Security.NonceVerification.Missing
 		}
@@ -5840,6 +5914,14 @@ if (!class_exists('PieRegister')) {
 						$update["enable_paypal"]	= (isset($this->pie_post_array['enable_paypal'])) ? intval($this->pie_post_array['enable_paypal']) : "";
 						$update["paypal_butt_id"]	= $this->disable_magic_quotes_gpc($this->pie_post_array['piereg_paypal_butt_id']);
 						$update["paypal_sandbox"]	= $this->pie_post_array['piereg_paypal_sandbox'];
+						// The PayPal account that must receive payments: an e-mail address or a merchant ID
+						$paypal_receiver			= isset($this->pie_post_array['piereg_paypal_receiver_email']) ? trim((string) $this->pie_post_array['piereg_paypal_receiver_email']) : '';
+						$update["paypal_receiver_email"] = ( is_email($paypal_receiver) ) ? sanitize_email($paypal_receiver) : ( preg_match('/^[A-Za-z0-9]{8,20}$/', $paypal_receiver) ? strtoupper($paypal_receiver) : '' );
+						// Price and currency members pay
+						$paypal_price				= isset($this->pie_post_array['piereg_paypal_button_price']) ? str_replace(',', '.', trim((string) $this->pie_post_array['piereg_paypal_button_price'])) : '';
+						$update["paypal_button_price"] = ( is_numeric($paypal_price) && (float) $paypal_price > 0 ) ? number_format((float) $paypal_price, 2, '.', '') : '';
+						$paypal_currency			= isset($this->pie_post_array['piereg_paypal_currency']) ? strtoupper(trim((string) $this->pie_post_array['piereg_paypal_currency'])) : '';
+						$update["paypal_currency"] = in_array($paypal_currency, $this->piereg_paypal_currencies(), true) ? $paypal_currency : 'USD';
 					} else if (isset($_POST['payment_gateway_general_settings'], $_POST['piereg_payment_gateway_settings_nonce']) && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['piereg_payment_gateway_settings_nonce'])),'piereg_wp_payment_gateway_settings_nonce')) {
 
 						$this->pie_post_array	= $this->piereg_sanitize_post_data('payment_gateway_general_settings', ((isset($_POST) && !empty($_POST)) ? $_POST : array()));
@@ -6686,7 +6768,7 @@ if (!class_exists('PieRegister')) {
 			{
 				$PR_options = "";
 				$check_payment = $this->get_pr_global_options();
-				if ($check_payment["enable_paypal"] == 1 && !empty($check_payment['paypal_butt_id'])) {
+				if ($this->piereg_paypal_ready($check_payment)) {
 					if ($field_as == 0)
 						$PR_options = '<div class="piereg_payment_selection piereg_payment_selection_paypalStandard"><label><input type="radio" name="select_payment_method" id="select_payment_method_PaypalStandard" value="PaypalStandard" data-img="' . esc_url(plugins_url("assets/images/PaypalStandard-logo.png", __FILE__)) . '" class="input_fields  radio_fields piereg_select_payment_method" /><img src="' . esc_url(plugins_url("assets/images/paypal_std_btn.png", __FILE__)) . '" /></label></div>';
 					else
@@ -7340,7 +7422,7 @@ if (!class_exists('PieRegister')) {
 				$data	= "";
 				$check_payment 	= get_option(OPTION_PIE_REGISTER);
 
-				if ($check_payment["enable_paypal"] == 1 && !(empty($check_payment['paypal_butt_id'])) && in_array("PaypalStandard", $payment_gateways)) {
+				if ($this->piereg_paypal_ready($check_payment) && in_array("PaypalStandard", $payment_gateways)) {
 					$data .= '<img src="' . esc_url(PIEREG_PLUGIN_URL . 'assets/images/paypal_std_btn.png') . '">';
 					$data .= '<p class="desc">' . esc_html__('Paypal (Standard) payment method applied.', 'pie-register') . '</p>';
 					$data .= '<input type="hidden" name="select_payment_method" value="' . esc_attr($payment_gateways[0]) . '" />';
@@ -7352,7 +7434,7 @@ if (!class_exists('PieRegister')) {
 			function Add_payment_option($send_data, $paymeny_gatways) // Only For Paypal
 			{
 				$check_payment 	= get_option(OPTION_PIE_REGISTER);
-				if ($check_payment["enable_paypal"] == 1 && !(empty($check_payment['paypal_butt_id'])) && in_array('PaypalStandard', $paymeny_gatways)) {
+				if ($this->piereg_paypal_ready($check_payment) && in_array('PaypalStandard', $paymeny_gatways)) {
 					$string = 'Paypal (Standard)';
 					if (strpos($send_data, $string) == false) {
 						$send_data .= '<option data-img="' . esc_url(PIEREG_PLUGIN_URL . 'assets/images/paypal_std_btn.png') . '" value="PaypalStandard">' . (esc_html__("Paypal (Standard)", "pie-register")) . '</option>';
@@ -7362,23 +7444,53 @@ if (!class_exists('PieRegister')) {
 				return $send_data;
 			}
 
+			/**
+			 * The payment add-ons charge $_POST['payment_charge'], a hidden field the buyer can edit.
+			 * Replace it with the price saved in the user's form. Without a saved price nothing is charged and the account stays inactive.
+			 */
+			function piereg_use_saved_payment_charge($user)
+			{
+				$user_id = isset($user->ID) ? (int) $user->ID : 0;
+				$form_id = (int) get_user_meta($user_id, 'user_registered_form_id', true);
+				$charge  = 0.0;
+				foreach ((array) maybe_unserialize($this->getCurrentFields($form_id)) as $field) {
+					if (is_array($field) && isset($field['type']) && 'pricing' === $field['type'] && isset($field['payment_charge'])) {
+						$charge = (float) $field['payment_charge'];
+					}
+				}
+				$charge = (float) apply_filters('piereg_payment_charge', $charge, $user_id, $form_id);
+				if ($charge > 0) {
+					$_POST['payment_charge'] = (string) $charge;
+				} else {
+					unset($_POST['payment_charge']);
+				}
+			}
+
 			function add_payment_method_script() // Only For Paypal Standard
 			{
 				$check_payment = get_option(OPTION_PIE_REGISTER);
-				if ($check_payment["enable_paypal"] == 1 && !(empty($check_payment['paypal_butt_id']))) {
+				if ($this->piereg_paypal_ready($check_payment)) {
 					//Add jQuery for payment Method
 				?>
 					if(jQuery(this).val() == "PaypalStandard")
 					{
-					payment = '<div class="payment-method-img desc"><img src="'+jQuery('option:selected',jQuery(this)).attr('data-img')+'" /></div>
-					<div class="desc">Paypal (Standard) payment method applied.</div>';
-					<!-- image = '<img src="'+jQuery('option:selected',jQuery(this)).attr('data-img')+'" />'; -->
+					payment = '<div class="payment-method-img desc"><img src="'+jQuery('option:selected',jQuery(this)).attr('data-img')+'" /></div><div class="desc"><?php echo esc_js(__('Paypal (Standard) payment method applied.', 'pie-register')); ?></div>';
 					}
 				<?php
 				}
 			}
 
 			function add_select_payment_script()
+			{
+				// Block themes build the form before the page head, so a script printed here would run before jQuery is loaded
+				if (!is_admin() && !did_action('wp_footer')) {
+					add_action('wp_footer', array($this, 'print_select_payment_script'), 99);
+					return;
+				}
+				$this->print_select_payment_script();
+			}
+
+			function print_select_payment_script()
 			{
 				?>
 				<script type="text/javascript">
@@ -7415,7 +7527,7 @@ if (!class_exists('PieRegister')) {
 
 				$button = get_option(OPTION_PIE_REGISTER);
 				if (
-					(!(empty($button['paypal_butt_id'])) && $button['enable_paypal'] == 1)
+					$this->piereg_paypal_ready($button)
 				) {
 				?>
 					<div class="fields_options submit_field">
@@ -7756,7 +7868,7 @@ if (!class_exists('PieRegister')) {
 
 				if (
 					(isset($piereg_global_options['verification']) && ($piereg_global_options['verification'] == "2" || $piereg_global_options['verification'] == "1")) ||
-					((!empty($piereg_global_options['paypal_butt_id'])) && $piereg_global_options['enable_paypal'] == "1")
+					$this->piereg_paypal_ready($piereg_global_options)
 				) {
 					$user_active_status = get_user_meta($userid, "active", true);
 					//If employee register from wp-register the active meta is not saved

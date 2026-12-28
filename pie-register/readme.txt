@@ -5,7 +5,7 @@ Tags: login form, user profile, User Registration, registration form, membership
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 4.0.0.2
+Stable tag: 4.0.0.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,7 +198,7 @@ Used to protect forms from bots when Cloudflare Turnstile is selected as the cap
 [Terms of Service](https://www.cloudflare.com/website-terms/) - [Privacy Policy](https://www.cloudflare.com/privacypolicy/)
 
 **PayPal**
-Used to accept registration payments when the PayPal payment gateway is enabled. The user is redirected to PayPal with the payment amount, the PayPal button ID and a reference to their account, and PayPal's payment notification (IPN) is sent back to PayPal for verification.
+Used to accept registration payments when the PayPal payment gateway is enabled. The user is redirected to PayPal with the site's PayPal account, the payment amount and currency (or the PayPal button ID), the site name and a reference to their account, and PayPal's payment notification (IPN) is sent back to PayPal for verification.
 [User Agreement](https://www.paypal.com/webapps/mpp/ua/useragreement-full) - [Privacy Statement](https://www.paypal.com/webapps/mpp/ua/privacy-full)
 
 **Pie Register license server (store.genetech.co)**
@@ -260,6 +260,29 @@ To make your forms more interactive, you can simply add custom CSS in the styles
 Remove the password field from your forms and send an automated email on registrations by adding the auto-generated password in the email body using the replacement key.
 
 == CHANGELOG ==
+
+### 4.0.0.3
+
+*Released Date 28th December 2026*
+
+* Security: PayPal payment notifications (IPN) now activate an account only for a completed payment sent to the site's own PayPal account, in the right currency, of at least the price the account owes. Previously any genuine PayPal payment, such as a small payment to another account or in another currency, could activate a paid membership. Notifications without the amount, currency or receiver are rejected. Thanks to Faizan BALOCH for reporting this.
+* Important: PayPal Standard users must enter their PayPal account e-mail (or merchant ID), the price and the currency under Payment Gateways > PayPal Standard after updating. If you use a Hosted Button, enter the same price and currency as in that button. Until then, PayPal payments are still recorded in the Payment Log but accounts are not activated automatically, and a notice is shown in the admin. A form with its own Hosted Button ID needs its price in the Pricing field's new "PayPal price for this form" setting.
+* Security: Card payments through the Stripe and Authorize.Net add-ons are now charged at the price saved in the form. Previously the price came from a hidden form field that a buyer could change.
+* Security: When two-step verification is required for a role, accounts that have not set it up yet can no longer sign in with their password through XML-RPC, the REST API or the mobile app, even while they still have grace logins. Previously these logins never used up a grace login, so the required set-up could be put off indefinitely. Grace logins are now counted on the website only. Thanks to Zen for reporting this.
+* Security: Mobile app keys of accounts that use two-step verification, or must set it up, are no longer accepted, also when the key was issued earlier. Setting up or resetting two-step verification now signs the account out of the mobile app.
+* Security: The "allow application passwords" option of two-step verification now lets a login through only when that same account signed in with its own application password. Previously an application password of any account, sent in the same request, was enough.
+* Security: The Pie Register login handler no longer runs on xmlrpc.php, where it could turn an application password into a normal browser session without the second step.
+* Security: Posts restricted with Pie Register's visibility setting are now also hidden in the REST API, RSS/Atom feeds, search results and archives, not only on the post's own page. Users who can edit the post still see it. A restricted post without its own message shows "This content is restricted." there.
+* New: PayPal Standard works without a Hosted Button. Enter your PayPal account e-mail (or merchant ID), the price and the currency under Payment Gateways > PayPal Standard; no button has to be created in PayPal. Existing Hosted Button IDs keep working.
+* New: "PayPal price for this form" setting in the Pricing field, to charge a different price on one form.
+* New: Developer filters `piereg_paypal_receiver_email`, `piereg_paypal_expected_amount` and `piereg_paypal_expected_currency` to change the receiver, amount and currency PayPal payments are checked against.
+* New: Developer filter `piereg_payment_charge` to change the price the Stripe and Authorize.Net add-ons charge.
+* Fix: A PayPal payment made right after registration did not activate the account, because the pending payment e-mail replaced the key that PayPal sends back.
+* Fix: The payment link in the pending payment e-mail now also activates the account after payment.
+* Fix: A Membership (Pricing) field added in the new form builder had no payment method ticked, so the form showed "No payment methods selected by administrator" and registered members without payment. The available payment methods are now ticked. To repair a form saved before, open its Membership field and save the form.
+* Fix: On a form that offers both PayPal and Stripe, the card fields did not appear after choosing Stripe, so the payment failed with "You must supply either a card…". With block themes no payment method showed its details.
+* Tweak: Clearer names for the price and Hosted Button ID settings of the Membership (Pricing) field.
+* Fix: When the page chosen as Forgot Password or Registration page had been deleted and wp-login.php was blocked, the site could hang, for example after a wrong password. WordPress's own link is now used instead.
 
 ### 4.0.0.2
 
@@ -681,6 +704,9 @@ Released Date 11th October 2022
 * Fixed: Conflict issue with Flatsome Theme.
 
 == Upgrade Notice ==
+
+= 4.0.0.3 =
+Security update. PayPal Standard users: after updating, enter your PayPal account e-mail, price and currency under Payment Gateways, otherwise PayPal payments will not activate accounts.
 
 = 3.6 =
 3.6 is a major update. Make a full site backup before upgrading.

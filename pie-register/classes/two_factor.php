@@ -47,6 +47,7 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 		const BACKUP_COUNT	= 10;
 		const MAX_DEVICES	= 10;
 
+		var $app_password_users = array();	// users an application password signed in during this request
 		var $completing		= false;	// true while our own successful login fires "wp_login"
 		var $session_tokens	= array();	// sessions started in this request
 		var $let_through	= array();	// users already allowed in this request (Pie Register fires "wp_login" twice per login)
@@ -56,6 +57,7 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 			// Login
 			add_action( 'set_logged_in_cookie', array( $this, 'remember_session_token' ), 10, 6 );
 			add_action( 'wp_login', array( $this, 'intercept_login' ), -9999, 2 );
+			add_action( 'application_password_did_authenticate', array( $this, 'note_app_password_login' ) );
 			add_filter( 'authenticate', array( $this, 'block_api_password_login' ), 99 );
 			add_filter( 'wp_is_application_passwords_available_for_user', array( $this, 'app_passwords_for_user' ), 10, 2 );
 			add_action( 'init', array( $this, 'handle_challenge_post' ), 1 );
@@ -480,23 +482,49 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 			wp_set_current_user( 0 );
 		}
 
+		function note_app_password_login( $user ){
+			if( $user instanceof WP_User ){
+				$this->app_password_users[ $user->ID ] = true;
+			}
+		}
+
 		/* XML-RPC and REST API logins with the account password are refused for accounts that use two-step verification */
 		function block_api_password_login( $user ){
 			if( ! ( $user instanceof WP_User ) || ! $this->is_active() || ! $this->is_api_request() ){
 				return $user;
 			}
 			$o = $this->get_options();
-			if( ! empty( $o['app_passwords'] ) && did_action( 'application_password_did_authenticate' ) ){
+			// Only when this user signed in with one of their own application passwords, not when any application password was used in the request
+			if( ! empty( $o['app_passwords'] ) && ! empty( $this->app_password_users[ $user->ID ] ) ){
 				return $user;
 			}
 			if( $this->user_methods( $user->ID ) ){
 				return new WP_Error( 'piereg_2fa_required', __( 'This account uses two-step verification. Sign in through the website, or use an application password here.', 'pie-register' ) );
 			}
-			// The website forces setup once the grace logins are used up; an API login must not be a way around that
-			if( $this->required_for( $user ) && $this->grace_left( $user ) <= 0 ){
+			// Until the required set-up is done, password logins over the API are refused. The grace logins are counted on the website
+			// only: XML-RPC signs in again on every request, so letting API logins through would never use them up
+			if( $this->required_for( $user ) ){
 				return new WP_Error( 'piereg_2fa_setup_required', __( 'This account must set up two-step verification. Sign in through the website to set it up first.', 'pie-register' ) );
 			}
 			return $user;
+		}
+
+		/* App API keys (pie/v1) are issued after a password login, so they are refused for accounts that use two-step verification
+		   or must set it up, also when the key was issued before */
+		function api_key_allowed( $user_id ){
+			if( ! $this->is_active() ){
+				return true;
+			}
+			$user = get_userdata( (int) $user_id );
+			if( ! $user ){
+				return false;
+			}
+			return ! $this->user_methods( $user->ID ) && ! $this->required_for( $user );
+		}
+
+		/* Drop the user's App API key, so a key issued before two-step verification was set up or reset stops working */
+		function revoke_api_key( $user_id ){
+			delete_user_meta( (int) $user_id, 'auth_key_nonce' );
 		}
 
 		/* "Not allowed": application passwords stop working for accounts that use two-step verification. WordPress then refuses them
@@ -1289,6 +1317,7 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 				$state['codes'] = $this->new_backup_codes( $uid );
 			}
 			delete_user_meta( $uid, self::M_GRACE );
+			$this->revoke_api_key( $uid );
 			return $state;
 		}
 
@@ -1296,6 +1325,7 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 			foreach( array( self::M_TOTP, self::M_TOTP_LAST, self::M_EMAIL, self::M_BACKUP, self::M_DEVICES, self::M_GRACE, self::M_FAIL, self::M_SETUP ) as $key ){
 				delete_user_meta( $uid, $key );
 			}
+			$this->revoke_api_key( $uid );
 		}
 
 		/* Reminder in wp-admin while two-step verification is required but not set up */
@@ -1330,14 +1360,20 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 
 		function email_defaults(){
 			$t = self::MAIL_TYPE;
+			/* translators: %blogname% is a replacement key, keep it exactly as it is */
+			$subject = __( 'Your login code for %blogname%', 'pie-register' );
+			/* translators: %user_login% is a replacement key, keep it exactly as it is */
+			$hello = __( 'Hi %user_login%,', 'pie-register' );
+			/* translators: %code_expiry_minutes% and %blogname% are replacement keys, keep them exactly as they are */
+			$expiry = __( 'It works for %code_expiry_minutes% minutes. If you did not just try to log in to %blogname%, change your password straight away.', 'pie-register' ); // phpcs:ignore WordPress.WP.I18n.UnorderedPlaceholdersText -- named replacement keys filled in with str_replace(), not printf() placeholders
 			return array(
 				'user_enable_' . $t			=> 1,
 				'user_from_name_' . $t		=> get_option( 'blogname' ),
 				'user_from_email_' . $t		=> get_option( 'admin_email' ),
 				'user_to_email_' . $t		=> get_option( 'admin_email' ),
-				'user_subject_email_' . $t	=> __( 'Your login code for %blogname%', 'pie-register' ),
+				'user_subject_email_' . $t	=> $subject,
 				'user_formate_email_' . $t	=> '1',
-				'user_message_email_' . $t	=> '<p>' . __( 'Hi %user_login%,', 'pie-register' ) . '</p><p>' . __( 'Your login code is:', 'pie-register' ) . '</p><p style="font-size:26px;letter-spacing:6px;"><strong>%two_factor_code%</strong></p><p>' . __( 'It works for %code_expiry_minutes% minutes. If you did not just try to log in to %blogname%, change your password straight away.', 'pie-register' ) . '</p>',
+				'user_message_email_' . $t	=> '<p>' . $hello . '</p><p>' . __( 'Your login code is:', 'pie-register' ) . '</p><p style="font-size:26px;letter-spacing:6px;"><strong>%two_factor_code%</strong></p><p>' . $expiry . '</p>',
 			);
 		}
 
@@ -1376,9 +1412,16 @@ if( ! class_exists( 'PieReg_Two_Factor' ) ){
 			$o		= get_option( OPTION_PIE_REGISTER );
 			$o		= is_array( $o ) ? array_merge( $this->email_defaults(), $o ) : $this->email_defaults();
 			if( $purpose === 'setup' ){
+				/* translators: %blogname% is a replacement key, keep it exactly as it is */
 				$o[ 'user_subject_email_' . $t ]	= __( 'Confirm e-mail login codes for %blogname%', 'pie-register' );
+				/* translators: %user_login% is a replacement key, keep it exactly as it is */
+				$hello	= __( 'Hi %user_login%,', 'pie-register' );
+				/* translators: %blogname% is a replacement key, keep it exactly as it is */
+				$intro	= __( 'You asked to get your login codes for %blogname% by e-mail. To turn this on, enter this code on your profile page:', 'pie-register' );
+				/* translators: %code_expiry_minutes% is a replacement key, keep it exactly as it is */
+				$expiry	= __( 'It works for %code_expiry_minutes% minutes. If you did not ask for this, you can ignore this e-mail; nothing changes.', 'pie-register' );
 				$o[ 'user_formate_email_' . $t ]	= '1';
-				$o[ 'user_message_email_' . $t ]	= '<p>' . __( 'Hi %user_login%,', 'pie-register' ) . '</p><p>' . __( 'You asked to get your login codes for %blogname% by e-mail. To turn this on, enter this code on your profile page:', 'pie-register' ) . '</p><p style="font-size:26px;letter-spacing:6px;"><strong>%two_factor_code%</strong></p><p>' . __( 'It works for %code_expiry_minutes% minutes. If you did not ask for this, you can ignore this e-mail; nothing changes.', 'pie-register' ) . '</p>';
+				$o[ 'user_message_email_' . $t ]	= '<p>' . $hello . '</p><p>' . $intro . '</p><p style="font-size:26px;letter-spacing:6px;"><strong>%two_factor_code%</strong></p><p>' . $expiry . '</p>';
 			}
 			$vars	= array(
 				'%user_login%'			=> $user->user_login,

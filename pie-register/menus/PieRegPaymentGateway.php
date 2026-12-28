@@ -56,17 +56,39 @@ if($piereg['paypal_sandbox'] == "no"){
                   <label for="enable_paypal" class="label_mar_top"><?php esc_html_e("Enable PayPal Standard","pie-register"); ?></label>
                 </div>
                 <div class="fields">
-                    <label for="paypal_butt_id"><?php esc_html_e('PayPal Hosted Button ID', 'pie-register');?></label>
-                    <input type="text" name="piereg_paypal_butt_id" class="input_fields" id="paypal_butt_id" value="<?php echo esc_attr($piereg['paypal_butt_id']);?>" />
+                    <label for="paypal_receiver_email"><?php esc_html_e('PayPal E-mail or Merchant ID', 'pie-register');?></label>
+                    <input type="text" name="piereg_paypal_receiver_email" class="input_fields" id="paypal_receiver_email" value="<?php echo esc_attr( isset($piereg['paypal_receiver_email']) ? $piereg['paypal_receiver_email'] : '' );?>" placeholder="payments@example.com" />
+                </div>
+                <div class="fields">
+                    <label for="paypal_button_price"><?php esc_html_e('Membership Price', 'pie-register');?></label>
+                    <input type="text" name="piereg_paypal_button_price" class="input_fields" id="paypal_button_price" inputmode="decimal" value="<?php echo esc_attr( isset($piereg['paypal_button_price']) ? $piereg['paypal_button_price'] : '' );?>" placeholder="25.00" />
+                </div>
+                <div class="fields">
+                    <label for="paypal_currency"><?php esc_html_e('Currency', 'pie-register');?></label>
+                    <select name="piereg_paypal_currency" id="paypal_currency">
+                    <?php $paypal_currency = $this->piereg_paypal_currency( $piereg ); foreach( $this->piereg_paypal_currencies() as $paypal_currency_code ){ ?>
+                        <option value="<?php echo esc_attr($paypal_currency_code); ?>" <?php selected($paypal_currency, $paypal_currency_code); ?>><?php echo esc_html($paypal_currency_code); ?></option>
+                    <?php } ?>
+                    </select>
                 </div>
                 <div class="fields">
                   <label for="paypal_sandbox">
-                    <?php esc_html_e('Paypal Mode', 'pie-register');?>
+                    <?php esc_html_e('PayPal Mode', 'pie-register');?>
                   </label>
                   <select name="piereg_paypal_sandbox" id="paypal_sandbox">
                     <option <?php selected($paypal_live, true); ?> value="no"><?php esc_html_e('Live', 'pie-register');?></option>
                     <option <?php selected($paypal_sandbox, true); ?> value="yes"><?php esc_html_e('Sandbox', 'pie-register');?></option>
                   </select>
+                </div>
+                <div class="fields">
+                    <p class="piereg-paypal-check-note"><?php esc_html_e('Members pay this price into this PayPal account. An account is activated only after PayPal confirms the full payment.', 'pie-register');?></p>
+                </div>
+                <div class="fields">
+                    <label for="paypal_butt_id"><?php esc_html_e('Hosted Button ID (optional)', 'pie-register');?></label>
+                    <input type="text" name="piereg_paypal_butt_id" class="input_fields" id="paypal_butt_id" value="<?php echo esc_attr($piereg['paypal_butt_id']);?>" />
+                </div>
+                <div class="fields">
+                    <p class="piereg-paypal-check-note"><?php esc_html_e('You do not need a PayPal button: leave this empty. Fill it in only if you already use a classic PayPal Hosted Button; the price and currency above must then be the same as in that button.', 'pie-register');?></p>
                 </div>
 
                 <?php 
@@ -112,8 +134,18 @@ if($piereg['paypal_sandbox'] == "no"){
                         </ol>
                     <?php } ?>
                     <p><strong>
-                    <?php esc_html_e('Please follow the steps below to create a PayPal payment button.', 'pie-register');?>
+                    <?php esc_html_e('Set up PayPal payments', 'pie-register');?>
                     </strong></p>
+                    <ol>
+                    <li><?php esc_html_e('Enter the e-mail address you use to log in to your PayPal business account.', 'pie-register');?></li>
+                    <li><?php esc_html_e('Enter the price members pay, and choose the currency.', 'pie-register');?></li>
+                    <li><?php esc_html_e('Set the PayPal Mode to Live. Sandbox is only for testing with a PayPal sandbox account.', 'pie-register');?></li>
+                    <li><?php esc_html_e('Save Changes, then add the Membership field to your registration form and select PayPal in it.', 'pie-register');?></li>
+                    </ol>
+                    <p><?php esc_html_e('To charge a different price on one form, enter it under "PayPal price for this form" in the Membership field of that form.', 'pie-register');?></p>
+                    <details style="clear:both;">
+                    <summary><?php esc_html_e('Advanced: use a classic PayPal Hosted Button instead', 'pie-register');?></summary>
+                    <p><?php esc_html_e('Only classic buttons work, whose code contains "hosted_button_id" and "cgi-bin/webscr". The newer PayPal buttons and payment links ("paypal.HostedButtons" or "ncp/payment") do not work here.', 'pie-register');?></p>
                     <ol>
                     <li><?php esc_html_e("Login to your","pie-register"); ?> <a target="_blank" href="https://www.paypal.com/"><?php esc_html_e("Paypal account","pie-register"); ?></a>.</li>
                     <li><?php esc_html_e("Go to PayPal Buttons and Click on","pie-register"); ?> <?php esc_html_e("Buy Now","pie-register"); ?> <?php echo esc_html( apply_filters('pie_register_paypal_recurring_instructions',esc_html__("button","pie-register")) ); ?>.</li>
@@ -140,6 +172,7 @@ if($piereg['paypal_sandbox'] == "no"){
                     <li><?php esc_html_e("Copy the snippet into any text editor, extract and put the hosted_button_id value (XXXXXXXXXX) into the Above Field.","pie-register"); ?></li>
                     <li><?php esc_html_e("Save Changes, You're done!","pie-register"); ?></li>
                     </ol>
+                    </details>
                 </div>
               </div>
               </form>

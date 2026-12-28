@@ -620,6 +620,8 @@
 			while( (m = rx.exec(n)) ){ parts.push(m[1]); }
 			parts.shift();
 			var has = saved.hasOwnProperty(parts[0]), v = pathGet(saved, parts);
+			/* No payment method saved: keep them ticked, as the classic builder did */
+			if( parts[0] === 'allow_payment_gateways' && !has ){ return; }
 			if( tp === 'checkbox' ){ var list = $.map(toList(v), String); $i.prop('checked', has && $.inArray(String($i.val()), list) > -1); return; }
 			if( !has ){ return; }
 			if( tp === 'radio' ){ $i.prop('checked', String(v) === String($i.val())); return; }
